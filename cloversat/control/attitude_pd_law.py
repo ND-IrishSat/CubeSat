@@ -9,9 +9,16 @@ Port from: legacy/Controllers/PID_controller.py (``PIDController.pid_controller`
            ``PIDController.pd_velocity_controller``)
 
 Law:
-    q_err = error quaternion (geometry/quaternion.py), sign-flipped so
-            q_err.w >= 0 (shortest path)
+    q_err = error_quaternion(q_target, q) (geometry/quaternion.py), sign-flipped
+            so q_err.w >= 0 (shortest path)
     tau   = -Kp * q_err[1:4] - Kd * (omega - omega_target)
+
+    Argument order matters. Our quaternions map inertial -> body, which is the
+    conjugate of the textbook body -> inertial attitude. With that convention
+    q_target * conj(q) is the body-frame rotation from target to current, so
+    -Kp * its vector part turns the body back toward the target.
+    error_quaternion(q, q_target) has the opposite sign and would push the
+    body away from the target.
 
 Changes from legacy: PD only (no integral term, so no windup); returns torque,
 not PWM (PWM mapping is in wheel_allocation / wheel_loop); adds the
@@ -28,7 +35,10 @@ Later:
 """
 from __future__ import annotations
 
+import numpy as np
+
 from cloversat.datatypes.vector_types import Quat, Vec3
+from cloversat.geometry.quaternion import error_quaternion
 
 
 def attitude_pd_torque(
@@ -51,8 +61,22 @@ def attitude_pd_torque(
 
     Returns:
         Torque request [N*m], body frame.
+
+    Raises:
+        ValueError: If a quaternion is not length 4 or a rate is not length 3.
     """
-    raise NotImplementedError
+    q = np.asarray(q, dtype=np.float64)
+    q_target = np.asarray(q_target, dtype=np.float64)
+    omega_body = np.asarray(omega_body, dtype=np.float64)
+    omega_target_body = np.asarray(omega_target_body, dtype=np.float64)
+    if q.shape != (4,) or q_target.shape != (4,):
+        raise ValueError("q and q_target must be [w, x, y, z] quaternions")
+    if omega_body.shape != (3,) or omega_target_body.shape != (3,):
+        raise ValueError("omega_body and omega_target_body must be 3-vectors")
+
+    # (q_target, q), not (q, q_target): see "Law" in the module docstring.
+    q_err = error_quaternion(q_target, q)
+    return -kp * q_err[1:4] - kd * (omega_body - omega_target_body)
 
 
 def rate_pd_torque(omega_body: Vec3, omega_target_body: Vec3, kp: float, kd: float) -> Vec3:

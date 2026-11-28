@@ -68,7 +68,17 @@ def rotate_vector(q: Quat, v: Vec3) -> Vec3:
     return rotated[1:]
 
 def error_quaternion(q: Quat, q_target: Quat) -> Quat:
-    """Rotation from ``q_target`` to ``q``, sign-flipped to the shortest path."""
+    """Rotation from ``q_target`` to ``q``, sign-flipped to the shortest path.
+
+    Returns ``q_err = q * conj(q_target)``, so ``q = q_err * q_target``: the
+    frame rotation from the target body frame to the current body frame.
+
+    For attitude control, call ``error_quaternion(q_target, q)`` instead. Our
+    quaternions map inertial -> body (the conjugate of the textbook
+    body -> inertial attitude), so this argument order flips the sign of the
+    vector part. That makes ``-Kp * q_err[1:4]`` a restoring torque. See
+    ``control/attitude_pd_law.py``.
+    """
     q = unit(q)
     q_target = unit(q_target)
 
