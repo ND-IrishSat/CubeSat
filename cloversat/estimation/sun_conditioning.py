@@ -19,6 +19,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import numpy as np
+
 from cloversat.datatypes.sample_types import Sample
 from cloversat.datatypes.vector_types import Vec3
 
@@ -33,4 +35,18 @@ def condition_sun(
     params: EstimationParams,
 ) -> Sample[Vec3]:
     """Normalize and gate one sun sample; ``valid=False`` in eclipse or below intensity."""
-    raise NotImplementedError
+    value = np.asarray(sample.value, dtype=np.float64)
+    valid = (
+        sample.valid
+        and value.shape == (3,)
+        and np.all(np.isfinite(value))
+        and np.linalg.norm(value) > 0.0
+        and not in_eclipse
+        and (
+            params.sun_min_intensity is None
+            or intensity >= params.sun_min_intensity
+        )
+    )
+    if not valid:
+        return Sample(value=np.zeros(3, dtype=np.float64), t=sample.t, valid=False)
+    return Sample(value=value / np.linalg.norm(value), t=sample.t, valid=True)

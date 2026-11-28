@@ -32,22 +32,36 @@ from cloversat.datatypes.vector_types import Quat, Vec3
 
 def multiply(q1: Quat, q2: Quat) -> Quat:
     """Hamilton product ``q1 * q2``."""
-    raise NotImplementedError
+    w1, x1, y1, z1 = q1
+    w2, x2, y2, z2 = q2
+    return np.array(
+        [
+            w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2,
+            w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+            w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2,
+            w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2,
+        ],
+        dtype=np.float64,
+    )
 
 
 def conjugate(q: Quat) -> Quat:
     """Conjugate ``[w, -x, -y, -z]`` (inverse for unit quaternions)."""
-    raise NotImplementedError
+    return np.array([q[0], -q[1], -q[2], -q[3]], dtype=np.float64)
 
 
 def unit(q: Quat) -> Quat:
     """Normalize: return ``q / |q|``. Raises ``ValueError`` on a zero-norm input."""
-    raise NotImplementedError
+    norm = np.linalg.norm(q)
+    if not np.isfinite(norm) or norm == 0.0:
+        raise ValueError("quaternion must have a finite, non-zero norm")
+    return np.asarray(q, dtype=np.float64) / norm
 
 
 def rotate_vector(q: Quat, v: Vec3) -> Vec3:
     """Rotate ``v`` by ``q``: inertial-frame vector in, body-frame vector out."""
-    raise NotImplementedError
+    rotation = to_rotation_matrix(q)
+    return rotation @ v
 
 
 def error_quaternion(q: Quat, q_target: Quat) -> Quat:
@@ -62,12 +76,61 @@ def shortest_path(q: Quat) -> Quat:
 
 def to_rotation_matrix(q: Quat) -> npt.NDArray[np.float64]:
     """3x3 direction cosine matrix equivalent to ``q`` (body <- inertial)."""
-    raise NotImplementedError
+    w, x, y, z = unit(q)
+    return np.array(
+        [
+            [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+            [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+            [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+        ],
+        dtype=np.float64,
+    )
 
 
 def from_rotation_matrix(dcm: npt.NDArray[np.float64]) -> Quat:
     """Unit quaternion from a 3x3 rotation matrix (body <- inertial)."""
-    raise NotImplementedError
+    trace = np.trace(dcm)
+    if trace > 0.0:
+        scale = 2.0 * np.sqrt(trace + 1.0)
+        q = np.array(
+            [
+                0.25 * scale,
+                (dcm[2, 1] - dcm[1, 2]) / scale,
+                (dcm[0, 2] - dcm[2, 0]) / scale,
+                (dcm[1, 0] - dcm[0, 1]) / scale,
+            ]
+        )
+    elif dcm[0, 0] > dcm[1, 1] and dcm[0, 0] > dcm[2, 2]:
+        scale = 2.0 * np.sqrt(1.0 + dcm[0, 0] - dcm[1, 1] - dcm[2, 2])
+        q = np.array(
+            [
+                (dcm[2, 1] - dcm[1, 2]) / scale,
+                0.25 * scale,
+                (dcm[0, 1] + dcm[1, 0]) / scale,
+                (dcm[0, 2] + dcm[2, 0]) / scale,
+            ]
+        )
+    elif dcm[1, 1] > dcm[2, 2]:
+        scale = 2.0 * np.sqrt(1.0 + dcm[1, 1] - dcm[0, 0] - dcm[2, 2])
+        q = np.array(
+            [
+                (dcm[0, 2] - dcm[2, 0]) / scale,
+                (dcm[0, 1] + dcm[1, 0]) / scale,
+                0.25 * scale,
+                (dcm[1, 2] + dcm[2, 1]) / scale,
+            ]
+        )
+    else:
+        scale = 2.0 * np.sqrt(1.0 + dcm[2, 2] - dcm[0, 0] - dcm[1, 1])
+        q = np.array(
+            [
+                (dcm[1, 0] - dcm[0, 1]) / scale,
+                (dcm[0, 2] + dcm[2, 0]) / scale,
+                (dcm[1, 2] + dcm[2, 1]) / scale,
+                0.25 * scale,
+            ]
+        )
+    return unit(q)
 
 
 # ---- LEGACY START: legacy/Utils/transformations.py (reference only, not wired up) ----
