@@ -19,7 +19,12 @@ sun -> sun point -> ground point while the station is visible (pass around
 t = 370..830 s) -> slew back to the sun. The segment then restarts.
 
 Run from the repo root:
-    python -m tools.demo.run_demo --headless --duration 70
+    python -m tools.demo.run_demo --duration 70              # window (Esc quits)
+    python -m tools.demo.run_demo --duration 70 --fullscreen
+    python -m tools.demo.run_demo --headless --duration 70   # text only
+
+The window needs (demo-only, not in requirements.txt):
+    .venv/bin/pip install pygame PyOpenGL pyquaternion matplotlib
 """
 from __future__ import annotations
 
@@ -279,11 +284,23 @@ def main(argv: Optional[list[str]] = None) -> None:
     parser.add_argument("--duration", type=float, default=DEFAULT_DURATION_S,
                         help="on-screen length of the whole storyline [s]")
     parser.add_argument("--headless", action="store_true",
-                        help="no window; print a text summary (the window comes in Step 6)")
+                        help="no window; print a text summary")
+    parser.add_argument("--size", default="1280x720", help="window size, e.g. 1920x1080")
+    parser.add_argument("--fullscreen", action="store_true", help="fill the screen")
+    parser.add_argument("--screenshot", metavar="PATH",
+                        help="save one frame to PATH and exit (for checking the look)")
+    parser.add_argument("--screenshot-t", type=float, metavar="SIM_S",
+                        help="sim time of the screenshot frame (default: mid-pass)")
     args = parser.parse_args(argv)
-    if not args.headless:
-        print("The display is not built yet (Step 6); running headless.")
-    run_headless(args.duration)
+    if args.headless:
+        run_headless(args.duration)
+        return
+
+    from tools.demo.display import parse_size, run_window  # needs pygame / PyOpenGL
+
+    warp = warp_for_duration(args.duration)
+    run_window(DemoLoop(), warp, parse_size(args.size), args.fullscreen,
+               screenshot=args.screenshot, screenshot_t=args.screenshot_t)
 
 
 if __name__ == "__main__":
