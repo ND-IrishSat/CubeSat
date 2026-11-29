@@ -29,8 +29,18 @@ from cloversat.datatypes.vector_types import Vec3
 
 
 def allocation_matrix(wheel_matrix: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
-    """Pseudoinverse of the (3 x n) wheel matrix, shape (n x 3)."""
-    raise NotImplementedError
+    """Pseudoinverse of the (3 x n) wheel matrix, shape (n x 3).
+
+    Raises:
+        ValueError: If the matrix is not 3 x n with n >= 3, or is not finite.
+    """
+    wheel_matrix = np.asarray(wheel_matrix, dtype=np.float64)
+    if wheel_matrix.ndim != 2 or wheel_matrix.shape[0] != 3 or wheel_matrix.shape[1] < 3:
+        raise ValueError("wheel_matrix must be 3 x n with n >= 3 (spin axes as columns)")
+    if not np.all(np.isfinite(wheel_matrix)):
+        raise ValueError("wheel_matrix must be finite")
+    # Minimum-norm solution: exact inverse for 3 wheels, smallest wheel torques for 4+.
+    return np.linalg.pinv(wheel_matrix)
 
 
 def allocate_wheel_torque(
@@ -47,8 +57,24 @@ def allocate_wheel_torque(
 
     Returns:
         Per-wheel torque [N*m], shape (n,), scaled so no wheel exceeds its limit.
+
+    Raises:
+        ValueError: If ``tau_body`` is not a finite 3-vector or the limit is not positive.
     """
-    raise NotImplementedError
+    tau_body = np.asarray(tau_body, dtype=np.float64)
+    if tau_body.shape != (3,) or not np.all(np.isfinite(tau_body)):
+        raise ValueError("tau_body must be a finite 3-vector")
+    if not np.isfinite(max_wheel_torque) or max_wheel_torque <= 0.0:
+        raise ValueError("max_wheel_torque must be a positive number")
+
+    tau_wheels = allocation_matrix(wheel_matrix) @ tau_body
+
+    # Scale every wheel by the same factor (not per-wheel clipping) so the
+    # delivered body torque keeps the requested direction.
+    largest = np.max(np.abs(tau_wheels))
+    if largest > max_wheel_torque:
+        tau_wheels = tau_wheels * (max_wheel_torque / largest)
+    return tau_wheels
 
 
 # ---- LEGACY START: legacy/Controllers/PID_controller.py (reference only, not wired up) ----
