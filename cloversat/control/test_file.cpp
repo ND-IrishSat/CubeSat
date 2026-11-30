@@ -17,8 +17,8 @@ using Quat = std::array<double, 4>; // [q1, q2, q3, q4] where q4 is scalar part
 using Mat3 = std::array<std::array<double, 3>, 3>;
 
 struct State {
-    Quat q;   //  Attitude quaternion [q1, q2, q3, q4]
-    Vec3 w;   // Body angular velocity [w1, w2, w3] (rad/s)
+    Quat q;   // current state attitude [q1, q2, q3, q4]
+    Vec3 w;   // body rates [w1, w2, w3] (rad/s)
 };
 
 struct Sample {
@@ -40,7 +40,7 @@ struct ControllerCase {
     std::vector<Sample> history;
 };
 
-// -------------------- Linear Algebra & Quaternion Helpers --------------------
+//-------------------- lin alg library and quaternion math --------------------//
 
 Vec3 matVec(const Mat3& A, const Vec3& x) {
     Vec3 y{0.0, 0.0, 0.0};
@@ -68,11 +68,9 @@ double dot3(const Vec3& a, const Vec3& b) {
 
 // Skew-symmetric matrix Omega defined in Eq. (2): Omega * v = -(w x v)
 Mat3 skewOmega(const Vec3& w) {
-    return {{
-        { 0.0,   w[2], -w[1]},
-        {-w[2],  0.0,   w[0]},
-        { w[1], -w[0],  0.0 }
-    }};
+    return {{{ 0.0,   w[2], -w[1]},
+             {-w[2],  0.0,   w[0]},
+             { w[1], -w[0],  0.0 }}};
 }
 
 Mat3 invert3x3(const Mat3& M) {
@@ -89,10 +87,13 @@ Mat3 invert3x3(const Mat3& M) {
     double c22 =  (M[0][0] * M[1][1] - M[0][1] * M[1][0]);
 
     double det = M[0][0] * c00 + M[0][1] * c01 + M[0][2] * c02;
+
     Mat3 inv{};
+
     inv[0][0] = c00 / det; inv[0][1] = c10 / det; inv[0][2] = c20 / det;
     inv[1][0] = c01 / det; inv[1][1] = c11 / det; inv[1][2] = c21 / det;
     inv[2][0] = c02 / det; inv[2][1] = c12 / det; inv[2][2] = c22 / det;
+
     return inv;
 }
 
@@ -101,14 +102,12 @@ Quat normalizeQuat(const Quat& q) {
     return {q[0] / n, q[1] / n, q[2] / n, q[3] / n};
 }
 
-// Error quaternion qe = qc^{-1} (x) q from Eq. (6)
+// error quaternion qe = qc^{-1} (x) q from Eq. (6)
 Quat errorQuaternion(const Quat& q, const Quat& qc) {
-    return {
-         qc[3]*q[0] + qc[2]*q[1] - qc[1]*q[2] - qc[0]*q[3],
-        -qc[2]*q[0] + qc[3]*q[1] + qc[0]*q[2] - qc[1]*q[3],
-         qc[1]*q[0] - qc[0]*q[1] + qc[3]*q[2] - qc[2]*q[3],
-         qc[0]*q[0] + qc[1]*q[1] + qc[2]*q[2] + qc[3]*q[3]
-    };
+    return {qc[3]*q[0] + qc[2]*q[1] - qc[1]*q[2] - qc[0]*q[3],
+           -qc[2]*q[0] + qc[3]*q[1] + qc[0]*q[2] - qc[1]*q[3],
+            qc[1]*q[0] - qc[0]*q[1] + qc[3]*q[2] - qc[2]*q[3],
+            qc[0]*q[0] + qc[1]*q[1] + qc[2]*q[2] + qc[3]*q[3]};
 }
 
 double eigenangleDeg(const Quat& qe) {
@@ -116,7 +115,7 @@ double eigenangleDeg(const Quat& qe) {
     return 2.0 * std::acos(q4_clamped) * RAD2DEG;
 }
 
-// -------------------- Spacecraft Dynamics & Control Law --------------------
+// ---------------------- dynamics and control  -----------------------//
 
 // Quaternion feedback regulator with gyroscopic decoupling: Eq. (9) & Remark 5 Eq. (29)
 Vec3 computeControl(const State& s, const Quat& qc, const Mat3& Jn,
@@ -135,15 +134,15 @@ Vec3 computeControl(const State& s, const Quat& qc, const Mat3& Jn,
     return vecAdd(vecAdd(gyro_cancel, rate_fb), quat_fb);
 }
 
-// Coupled nonlinear equations of motion
+// coupled nonlinear equations of motion
 State derivatives(const State& s, const Mat3& J_true, const Mat3& J_true_inv, const Vec3& u) {
     Mat3 Om = skewOmega(s.w);
     Vec3 q_vec{s.q[0], s.q[1], s.q[2]};
     double q4 = s.q[3];
 
-    // q_dot = 0.5 * Omega * q + 0.5 * q4 * w
+    // q_dot  = 0.5 * Omega * q + 0.5 * q4 * w
     Vec3 q_dot = vecAdd(vecScale(matVec(Om, q_vec), 0.5), vecScale(s.w, 0.5 * q4));
-    // q4_dot = -0.5 * w^T * q
+    // q4_dot =  -0.5 * w^T * q
     double q4_dot = -0.5 * dot3(s.w, q_vec);
 
     // J * w_dot = Omega * J * w + u
@@ -205,7 +204,7 @@ void drawAxes(std::ostringstream& svg, const PlotBox& b, int xticks, int yticks,
     svg << "<rect x=\"" << b.x << "\" y=\"" << b.y << "\" width=\"" << b.w
         << "\" height=\"" << b.h << "\" fill=\"#ffffff\" stroke=\"#334155\" stroke-width=\"1.2\"/>\n";
 
-    // Vertical grid & X ticks
+    // vertical grid and  X ticks
     for (int i = 0; i <= xticks; ++i) {
         double xv = b.xmin + (b.xmax - b.xmin) * i / xticks;
         double xp = mapX(b, xv);
@@ -217,7 +216,7 @@ void drawAxes(std::ostringstream& svg, const PlotBox& b, int xticks, int yticks,
             << "\" text-anchor=\"middle\" font-size=\"11\" fill=\"#475569\">" << buf << "</text>\n";
     }
 
-    // Horizontal grid & Y ticks
+    // horizontal grid and y ticks
     for (int i = 0; i <= yticks; ++i) {
         double yv = b.ymin + (b.ymax - b.ymin) * i / yticks;
         double yp = mapY(b, yv);
@@ -229,7 +228,7 @@ void drawAxes(std::ostringstream& svg, const PlotBox& b, int xticks, int yticks,
             << "\" text-anchor=\"end\" font-size=\"11\" fill=\"#475569\">" << buf << "</text>\n";
     }
 
-    // Highlight zero axes if inside range
+    // highlight zero axes if inside range
     if (zero_x && b.xmin < 0.0 && b.xmax > 0.0) {
         double x0 = mapX(b, 0.0);
         svg << "<line x1=\"" << x0 << "\" y1=\"" << b.y << "\" x2=\"" << x0 << "\" y2=\"" << (b.y + b.h)
@@ -376,36 +375,11 @@ void writeSVGPlot(const std::string& filename, const std::vector<ControllerCase>
     out << svg.str();
 }
 
-// unessecary
-// // -------------------- ASCII Terminal Plot -------------------- //
-
-// void printAsciiConvergence(const std::vector<Sample>& hist) {
-//     const int rows = 16;
-//     const int cols = 68;
-//     std::vector<std::string> grid(rows, std::string(cols, ' '));
-
-//     for (const auto& s : hist) {
-//         int c = std::clamp(static_cast<int>(std::round((s.t / 100.0) * (cols - 1))), 0, cols - 1);
-//         int r_phi = std::clamp(rows - 1 - static_cast<int>(std::round((s.eigenangle_deg / 180.0) * (rows - 1))), 0, rows - 1);
-//         int r_q4  = std::clamp(rows - 1 - static_cast<int>(std::round(((s.q[3] + 0.1) / 1.2) * (rows - 1))), 0, rows - 1);
-//         grid[r_phi][c] = '*';
-//         if (grid[r_q4][c] == ' ') grid[r_q4][c] = '.';
-//     }
-
-//     std::cout << "\nASCII Convergence Plot (Case 4: K = kJ) | '*' = Eigenangle phi(t) [180..0 deg], '.' = q4(t) [0..1]\n";
-//     std::cout << "180 deg +" << std::string(cols, '-') << "+\n";
-//     for (int r = 0; r < rows; ++r) {
-//         double deg = 180.0 * (rows - 1 - r) / (rows - 1);
-//         std::cout << std::setw(6) << std::fixed << std::setprecision(0) << deg << "  |" << grid[r] << "|\n";
-//     }
-//     std::cout << "  0 deg +" << std::string(cols, '-') << "+\n";
-//     std::cout << "        t = 0s" << std::string(cols - 14, ' ') << "t = 100s\n";
-// }
-
-// -------------------- Main Simulation Driver --------------------
+// -------------------- MAIN SIMULATION LOOP --------------------  //
 
 int main() {
-    // Nominal principal moments of inertia (Section VI)
+
+    // moment of inertia
     const double J1 = 1200.0, J2 = 2200.0, J3 = 3100.0;
     Mat3 Jn{{
         {J1,  0.0, 0.0},
@@ -413,16 +387,15 @@ int main() {
         {0.0, 0.0, J3 }
     }};
 
-    // Actual spacecraft inertia with off-diagonal products of inertia + 10% uncertainty
-    Mat3 J_true{{
-        {1.1 * 1200.0,  100.0,       -200.0      },
-        {100.0,         1.1 * 2200.0, 300.0      },
-        {-200.0,        300.0,        1.1 * 3100.0}
-    }};
+    // spacecraft inertia with off-diagonal products of inertia  +  10% uncertainty
+    Mat3 J_true{{{1.1 * 1200.0,  100.0,       -200.0      },
+                 {100.0,         1.1 * 2200.0, 300.0      },
+                 {-200.0,        300.0,        1.1 * 3100.0}}};
+
     Mat3 J_true_inv = invert3x3(J_true);
 
     // Design parameters: settling time ts = 50 s, critically damped (zeta = 1.0)
-    const double wn = 0.158;                 // rad/s (Section VI)
+    const double wn = 0.158;                 // rad/s (defined in paper )
     const double zeta = 1.0;
     const double k = 2.0 * wn * wn;          // 0.05
     const double d = 2.0 * zeta * wn;        // 0.316
@@ -433,7 +406,7 @@ int main() {
         {0.0,    0.0,    d * J3}
     }};
 
-    // Compute alpha and beta for Case 3 via Eqs. (26a)-(26b)
+    // Compute alpha and beta for Case 3 
     double sumJ  = J1 + J2 + J3;
     double sumJ2 = J1 * J1 + J2 * J2 + J3 * J3;
     double sumInvJ = (1.0 / J1) + (1.0 / J2) + (1.0 / J3);
@@ -446,7 +419,7 @@ int main() {
     double k3_raw3 = 1.0 / (alpha * J3 + beta);
     double norm3 = 110.0 / k3_raw2;
 
-    // Define the 4 controller gain cases normalized to K2 = 110
+    // define 4 controller gain cases normalized to K2 = 110
     std::vector<ControllerCase> cases = {
         {
             "Case 1", "K = k J^-1",
@@ -484,7 +457,7 @@ int main() {
     const int steps = static_cast<int>(T_end / dt);
     const int record_stride = 10; // Record every 0.1 s
 
-    std::cout << "=== Quaternion Feedback Regulator Simulation (Wie, Weiss, & Arapostathis, 1989) ===\n";
+    std::cout << "=== Quaternion Feedback Regulator Simulation (Wie, Weiss, & Arapostathis) ===\n";
     std::cout << std::fixed << std::setprecision(4);
     std::cout << "Initial Quaternion q(0): [" << q0[0] << ", " << q0[1] << ", " << q0[2] << ", " << q0[3]
               << "]  (Eigenangle = " << eigenangleDeg(qe0) << " deg)\n";
@@ -501,6 +474,7 @@ int main() {
         State s{q0, w0};
         double max_dev = 0.0;
 
+        // stepping through sim
         for (int step = 0; step <= steps; ++step) {
             double t = step * dt;
             Quat qe = errorQuaternion(s.q, qc);
@@ -535,9 +509,7 @@ int main() {
                   << std::setprecision(4) << max_dev << "\n";
     }
 
-    printAsciiConvergence(cases[3].history);
-
-    const std::string svg_file = "attitude_response.svg";
+    const std::string svg_file = "EIGENAXIS_PLOTS.svg";
     writeSVGPlot(svg_file, cases);
     std::cout << "\nSaved multi-panel vector plot to: " << svg_file << "\n";
 
