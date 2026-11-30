@@ -46,7 +46,7 @@ join the normal sequence, and each one restarts the run there:
 | Scenario | Starts in | What happens |
 |---|---|---|
 | Normal | BOOT, tumbling after launch | Boot checks, detumble (B-cross) until the rates are low, orient to the sun, then operational: sun point, a Notre Dame pass (ground point), a GPS fix (GPS point). |
-| Detumble | DETUMBLE, tumbling after launch | Detumbles until stable, shows "Stable" for 3 s, then starts over. |
+| Detumble | DETUMBLE, a random launch tumble (6-12 deg/s) | Detumbles until stable, shows "Stable" for 3 s, then starts over with a new tumble. |
 | Operational | OPERATIONAL, pointed at the sun, stored wheel momentum | Momentum dump, sun point, the pass, then a GPS fix. |
 
 ## Real-world model
@@ -73,8 +73,12 @@ Speed is 10x, 50x, 100x or 250x sim seconds per wall second. At 250x the
 control and physics step grows from 0.1 s to 0.25 s so the loop can keep up
 (same mode sequence, pass pointing within about 0.1 deg). On a busy machine
 (other apps using the CPU) the achieved speed can fall below the setting.
-Detumbling from the 10 deg/s launch tumble takes about 48 sim minutes
-(about 30 s at 100x).
+Normal starts from a fixed 10 deg/s launch tumble (a common design tip-off
+rate) and detumbles in about 48 sim minutes (about 30 s at 100x), before its
+Notre Dame pass. The Detumble scenario draws a new tumble each run: a random
+direction at 6-12 deg/s. Its length varies a lot, from minutes to over an hour,
+because B-cross can only remove the spin across the magnetic field, so it
+depends mostly on how the spin axis lines up with the field.
 
 The console shows the run slightly behind live and blends between frames, so
 motion stays smooth; a replay bar covers the last minute (view-only: the sim

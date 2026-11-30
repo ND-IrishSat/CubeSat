@@ -3,10 +3,10 @@ import { Controls } from "@/components/Controls";
 import { ModeLights } from "@/components/ModeLights";
 import { Nameplate } from "@/components/Nameplate";
 import { OrbitView } from "@/components/OrbitView";
-import { PointingDial } from "@/components/PointingDial";
+import { PointingGraph } from "@/components/PointingGraph";
 import { ReplayBar } from "@/components/ReplayBar";
 import { StatusPills } from "@/components/StatusPills";
-import { WheelGauges } from "@/components/WheelGauges";
+import { WheelGraph } from "@/components/WheelGraph";
 import { Toaster } from "@/components/ui/sonner";
 import { playback, useConsole } from "@/lib/playback";
 import { simStore } from "@/lib/sim-store";
@@ -49,8 +49,8 @@ export default function App() {
           </main>
           <aside className="stack" aria-label="Instruments">
             <ModeLights config={config} frame={frame} />
-            <PointingDial frame={frame} />
-            <WheelGauges config={config} frame={frame} />
+            <PointingGraph frame={frame} />
+            <WheelGraph config={config} frame={frame} />
             <StatusPills frame={frame} />
           </aside>
         </div>

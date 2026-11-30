@@ -133,6 +133,28 @@ class Playback {
     return this.display;
   }
 
+  /**
+   * Read-only history for the graphs: calls `visit` for each buffered frame
+   * with sim time from `from` up to the displayed time (live or replay
+   * playhead), oldest first, then once for the displayed (blended) frame.
+   * Call after frameAt(now). Returns the sim times of the oldest and newest
+   * buffered frames and the displayed time, or null with nothing to show.
+   * Frames must not be mutated.
+   */
+  visitHistory(from: number, visit: (frame: SimFrame) => void): { first: number; newest: number; shown: number } | null {
+    const shown = this.display;
+    if (this.entries.length === 0 || !shown) return null;
+    const end = shown.t;
+    let i = this.floorIndex(from, (e) => e.frame.t);
+    for (; i < this.entries.length; i++) {
+      const frame = this.entries[i].frame;
+      if (frame.t >= end) break;
+      if (frame.t >= from) visit(frame);
+    }
+    visit(shown);
+    return { first: this.entries[0].frame.t, newest: this.newest().frame.t, shown: end };
+  }
+
   get viewMode(): ViewMode {
     return this.mode;
   }

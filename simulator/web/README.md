@@ -88,8 +88,10 @@ switches them; a scenario only picks where the run starts.
   of running (wall time; pauses don't use it up). Drag it back, or use the
   arrow keys (1 s), Page Up/Down (10 s) and Home/End, and the run pauses and
   the whole console shows that moment; the nameplate pill reads "Replay".
-  The run key becomes a gold **Live** key: press it to jump back to live and
-  resume. Replay is view-only: the sim doesn't restart from the past state.
+  In replay the run key plays the replay forward from the playhead (at the
+  pace it was first shown) or pauses it; when playback catches up it goes
+  live and the run resumes. Beside it, the gold **Live** key jumps straight
+  back to live. Replay is view-only: the sim doesn't restart from the past state.
   Changing scenario or Restart leaves replay and clears the buffer.
 - **Key** (top-left corner of the orbit view, click to fold): what each beam,
   cone, ray and axis color means.
@@ -106,10 +108,31 @@ switches them; a scenario only picks where the run starts.
     GPS point), and a separate red Safe lamp that lights only in SAFE. "Why"
     gives the reason for the last change. A green "Stable" pill shows when the
     detumble scenario has finished and is about to loop.
-  - **Pointing error** dial (0 to 10°, "—" with no target), the aim readout
-    (for example "Comm patch to station") and the body rate.
-  - **Reaction wheels**: three LED ladders, ± the wheel speed limit, red when
-    saturated.
+  - **Pointing error**: LCDs for the error (large; "—" with no target, as in
+    detumble), the aim angle and the body rate, with what is being aimed (for
+    example "Solar panel to sun") beside the heading. Under them, two strip
+    charts over the buffered history: the error on top (log scale in whole
+    decades, about 0.01° to 180°, fitted to the data, with the on-target band
+    under 1° shaded green; a gap and "No target" while there is no target)
+    and the body rate below it (log scale, about 0.001 to 100 °/s, so
+    detumble shows as the rate falling decade by decade).
+  - **Reaction wheels**: LCDs for W1, W2 and W3 (rpm) in their trace colors
+    (blue, orange, reddish purple, colorblind-safe), and a chart of all three
+    with a zero line. The y axis is symmetric and fits the speeds in view
+    (at least ±50 rpm); once they reach half the wheel limit it shows ±the
+    limit as red dashed lines, and until then the limit is written in the
+    corner. A red "Saturated" pill replaces the heading note when a wheel is
+    at its limit.
+  - **Graphs** (`src/lib/graph.ts`, canvas): the x axis is sim time, marked
+    back from the right edge ("now", or "playhead" in replay; for example
+    −10m, −5m). The window is the shortest of 1 min to 6 h that holds the
+    whole replay buffer (about a minute of running), so it adapts to the sim
+    speed; in replay the right edge follows the playhead at the same scale.
+    The graphs read the history from `playback.visitHistory()` and clear when
+    the buffer does (new scenario, restart, offline). Each trace is reduced
+    to a few points per device pixel and redrawn on animation frames only
+    when the displayed frame changes. Colors are the `--graph-*` and
+    `--trace-*` tokens.
   - **Status pills**: station in view or below the horizon; Downlink (green)
     or No downlink (gray); pointing state (Detumbling with no target, On
     target under 1°, Settling under 5°, Slewing); GPS lock (blue) or GPS
@@ -219,15 +242,16 @@ simulator/web
     │   ├── frames.ts       ECI to three.js frame math, orbit ring
     │   ├── status.ts       status pills derived from a frame
     │   ├── format.ts       numbers, units, clocks
+    │   ├── graph.ts        strip-chart canvas, scales and traces for the instrument graphs
     │   ├── theme.ts        light/dark, CSS variable access, reduced motion
     │   └── utils.ts        cn(), clamp()
     ├── components/ui/      primitives: button (key), segmented, pill, led,
-    │                       lcd, bar-gauge, sonner
+    │                       lcd, sonner
     └── components/         Nameplate, OrbitView (+ orbit/scene.ts,
                             orbit/spacecraft.ts, orbit/pointing.ts),
                             AttitudeIcon (+
                             attitude/glyph.ts), OfflineNotice, Controls,
-                            ModeLights, PointingDial, WheelGauges,
+                            ModeLights, PointingGraph, WheelGraph,
                             StatusPills, ThemeToggle
 ```
 
@@ -256,7 +280,7 @@ keeps it current.
   mode, with pure grays for wells, gauge faces, outline keys, and selector
   tracks.
 - **Notre Dame colors are for components**: primary and secondary keys, the
-  accent selector thumb, LEDs, the dial bezel and needle, gauge ink and fill,
+  accent selector thumb, LEDs, gauge ink and fill, graph traces,
   status pills, focus rings, and the 3D view. Light mode has navy primary and
   gold secondary; dark mode flips them.
 - The 3D view is dark in both themes; its colors are the `--screen-*`,
@@ -291,11 +315,9 @@ the React primitives in `src/components/ui` apply them (with
   the active item with a transform and width transition (220 ms,
   `cubic-bezier(.4,0,.2,1)`). `use-sliding-thumb.ts` re-measures it when the
   selection, the layout, or the loaded fonts change.
-- **Gauge faces** (`.lcd`, `.slot`, `.dial svg`): recessed faces, light gray
-  with navy ink in light mode and near-black with gold ink in dark mode.
-- **Bar gauges** (`.slot`, `.ladder`, `BarGauge`): squared LED ladders in
-  squared slots. The lit ladder is full length and only its `clip-path`
-  changes, so lit segments always line up with the unlit ones.
+- **Gauge faces** (`.lcd`, `.graph`): recessed faces, light gray with navy
+  ink in light mode and near-black with gold ink in dark mode. The graphs
+  are canvases on the same face.
 - **Status pills** (`.pill`, `Pill`): solid fill, white bold text, always with
   a word.
 - Motion honors `prefers-reduced-motion`, and every control has a visible

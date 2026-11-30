@@ -112,6 +112,9 @@ class Preset:
         pass_time_s: Sim time of the overhead Notre Dame pass [s].
         initial_mode: Mode the executive starts in.
         omega0_deg_s: Starting body rate [deg/s] (a launch tumble).
+        tumble_deg_s: When set, (low, high): the launch tumble is drawn from
+            the run's seed instead, a random direction with a magnitude
+            uniform in this range [deg/s]; ``omega0_deg_s`` is then unused.
         wheel_rpm0: Starting wheel speeds [RPM] (stored momentum to dump).
         gps_refix_period_s: GPS fix age that triggers GPS point [s]; None = off.
         start_on_sun: Start already pointed at the sun (skips the slew).
@@ -130,6 +133,7 @@ class Preset:
     pass_time_s: float
     initial_mode: Mode = Mode.DETUMBLE
     omega0_deg_s: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    tumble_deg_s: Optional[tuple[float, float]] = None
     wheel_rpm0: tuple[float, ...] = ()
     gps_refix_period_s: Optional[float] = None
     start_on_sun: bool = False
@@ -139,7 +143,14 @@ class Preset:
     initial_fix_age_s: float = 0.0
 
 
-LAUNCH_TUMBLE_DEG_S = (7.1, -5.7, 4.2)  # |omega| about 10 deg/s: a common design tip-off rate
+LAUNCH_TUMBLE_DEG_S = (7.1, -5.7, 4.2)
+"""Normal's launch tumble [deg/s]: about 10 deg/s, a common design tip-off
+rate for CubeSat deployers. Fixed, so detumble (about 48 min) always ends
+before the Notre Dame pass."""
+LAUNCH_TUMBLE_RANGE_DEG_S = (6.0, 12.0)
+"""Detumble scenario's launch tumble magnitude range [deg/s], random
+direction. Detumble time depends mostly on the spin direction relative to the
+field: from 6-12 deg/s it took 4 to over 75 min across 12 seeds."""
 STORED_WHEEL_RPM = (340.0, -300.0, 320.0)
 
 DEMO_EPOCH_UTC = datetime(2026, 11, 30, 15, 0, tzinfo=timezone.utc).timestamp()
@@ -156,7 +167,7 @@ PRESETS: dict[str, Preset] = {
     ),
     "detumble": Preset(
         name="detumble", t_start=0.0, t_end=8000.0, pass_time_s=7900.0, initial_mode=Mode.DETUMBLE,
-        omega0_deg_s=LAUNCH_TUMBLE_DEG_S, stop_when_stable=True, real_world=True,
+        tumble_deg_s=LAUNCH_TUMBLE_RANGE_DEG_S, stop_when_stable=True, real_world=True,
     ),
     "operational": Preset(
         name="operational", t_start=0.0, t_end=float("inf"), pass_time_s=700.0, initial_mode=Mode.OPERATIONAL,
@@ -327,7 +338,7 @@ class DemoLoop:
             wheel_matrix=sc.wheel_matrix,
             wheel_max_speed=sc.wheels[0].max_speed,
             q0=q0,
-            omega0_body=np.radians(preset.omega0_deg_s),
+            omega0_body=self._launch_tumble(),
             wheel_speeds0=wheel_speeds0,
         )
         self.physics.t = self.t_start
@@ -617,12 +628,21 @@ class DemoLoop:
             self.stable_since = self.physics.t
         return self.physics.t - self.stable_since >= STABLE_HOLD_S
 
+    def _launch_tumble(self) -> np.ndarray:
+        """Starting body rate [rad/s]: the preset's fixed value, or one drawn from the seed."""
+        if self.preset.tumble_deg_s is None:
+            return np.radians(self.preset.omega0_deg_s)
+        rng = np.random.default_rng([self.seed, 1])  # own stream: the other draws stay as they were
+        low, high = self.preset.tumble_deg_s
+        return unit(rng.normal(size=3)) * np.radians(rng.uniform(low, high))
+
     def advance(self, sim_seconds: float) -> Frame:
         """Run enough ticks to cover ``sim_seconds``; restart at the end of the segment."""
         steps = max(1, int(round(sim_seconds / self.dt)))
         frame = self.last_frame
         for _ in range(steps):
             if self.physics.t >= self.t_end or self._stable_hold_over():
+                self.seed += 1  # a new launch each time it loops
                 self.reset()
             frame = self.tick()
         return frame

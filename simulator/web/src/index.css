@@ -15,7 +15,7 @@
    and gauges are set straight into it; engraved labels and grooves separate
    the groups. Surfaces and text are pure neutrals (white in light, near-black
    in dark); the Notre Dame palette is kept for components: keys, the accent
-   thumb, LEDs, the dial, gauge ink, pills, focus rings, and the 3D view.
+   thumb, LEDs, graph faces, gauge ink, pills, focus rings, and the 3D view.
    ========================================================================== */
 :root {
   /* faceplate: neutral white, no tint */
@@ -33,10 +33,14 @@
   --secondary-a: #c2a556; --secondary-b: #ae9142; --secondary-fg: #0c2340;
   /* gauge faces: light gray with navy ink (never black in light mode) */
   --face-hi: #f3f3f5; --face-lo: #dedee2; --face-shadow: rgba(0,0,0,.26);
-  --gauge-ink: #0c2340; --gauge-dim: #5c5c63; --tick: #0c2340;
-  --gauge-fill: #0c2340; --gauge-ghost: rgba(12,35,64,.10); --gauge-glow: rgba(0,0,0,0); --needle: #0c2340;
-  /* gold trim (dial bezel, focus ring) */
+  --gauge-ink: #0c2340; --gauge-dim: #5c5c63;
+  --gauge-fill: #0c2340; --gauge-glow: rgba(0,0,0,0);
+  /* gold trim (focus ring, live key) */
   --gold-a: #c2a556; --gold-b: #ae9142; --gold-c: #8c7535; --gold-ink: #0c2340;
+  /* graphs: grid, zero line, axis text, the on-target band, and three colorblind-safe wheel traces
+     (Okabe-Ito blue, orange, reddish purple; darkened for the light face) */
+  --graph-grid: rgba(12,35,64,.13); --graph-zero: rgba(12,35,64,.55); --graph-text: #5c5c63; --graph-ok-band: rgba(10,132,61,.12);
+  --trace-w1: #0072b2; --trace-w2: #b35900; --trace-w3: #a3487e;
   /* status */
   --danger-a: #d6243f; --danger: #c8102e; --ok: #0a843d; --warn: #d55e00; --info: #3d7fd9; --idle: #7c8798;
   /* the 3D space view is dark in both themes */
@@ -77,8 +81,10 @@
   --secondary-a: #1c4f8f; --secondary-b: #143865; --secondary-fg: #f8f4ec;
   /* near-black faces with gold ink */
   --face-hi: #1c1c1e; --face-lo: #050505; --face-shadow: #000;
-  --gauge-ink: #d39f10; --gauge-dim: #8c7535; --tick: #d4d4d8;
-  --gauge-fill: #d39f10; --gauge-ghost: rgba(211,159,16,.11); --gauge-glow: rgba(211,159,16,.45); --needle: #d39f10;
+  --gauge-ink: #d39f10; --gauge-dim: #8c7535;
+  --gauge-fill: #d39f10; --gauge-glow: rgba(211,159,16,.45);
+  --graph-grid: rgba(255,255,255,.09); --graph-zero: rgba(255,255,255,.45); --graph-text: #a1a1a6; --graph-ok-band: rgba(61,220,132,.10);
+  --trace-w1: #56b4e9; --trace-w2: #e69f00; --trace-w3: #cc79a7;
   color-scheme: dark;
 }
 
@@ -408,56 +414,27 @@
   .why { margin: 0; flex: 1; min-width: 0; font-size: .82rem; color: var(--fg-muted); overflow-wrap: anywhere; }
   .why span { font-weight: 700; color: var(--fg); }
 
-  /* ---------- dial ---------- */
-  .dialrow { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
-  .dial {
-    width: 168px; height: 168px; border-radius: 50%; flex: none; padding: 9px;
-    background: conic-gradient(from 210deg, var(--gold-c), var(--gold-a), var(--gold-b), var(--gold-a), var(--gold-c), var(--gold-b), var(--gold-c));
-    box-shadow: 0 10px 18px var(--drop), inset 0 1px 1px rgba(255,255,255,.7), inset 0 -2px 3px rgba(0,0,0,.35);
+  /* ---------- strip-chart graphs (pointing error, reaction wheels) ----------
+     A recessed gauge face holding a canvas (src/lib/graph.ts draws it with
+     the --graph-* and --trace-* tokens), with LCD readouts above it. */
+  .graph-note { font-size: .72rem; color: var(--fg-muted); white-space: nowrap; min-height: 27px; display: inline-flex; align-items: center; }
+  .graph-aim { min-width: 0; overflow: hidden; text-overflow: ellipsis; display: block; line-height: 27px; font-weight: 600; }
+  .graph-readouts { display: grid; gap: 8px; margin-bottom: 8px; }
+  .graph-readouts-pointing { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.15fr) minmax(0, 1fr); }
+  .graph-readouts .lcd-readout { padding: 6px 10px; display: flex; flex-direction: column; justify-content: space-between; }
+  .graph-readouts .lcd-readout .lcd-value { font-size: 1.1rem; }
+  .graph-readouts .lcd-big .lcd-value { font-size: 1.5rem; line-height: 1.15; }
+  .lcd-trace .lcd-label::before {
+    content: ""; display: inline-block; width: 12px; height: 3px; border-radius: 2px; margin: 0 6px 2px 0; vertical-align: middle; background: var(--trace);
   }
-  .dial svg { display: block; width: 100%; height: 100%; border-radius: 50%; background: radial-gradient(circle at 50% 35%, var(--face-hi), var(--face-lo) 78%); box-shadow: inset 0 4px 10px var(--face-shadow); }
-  .dial text { font-family: var(--font-mono-stack); fill: var(--tick); }
-  .dial .dial-value { fill: var(--gauge-ink); }
-  .dial-ticks { stroke: var(--tick); }
-  .dial-needle { transition: transform .12s linear, opacity .2s var(--ease); transform-origin: 75px 75px; }
-  .dial-needle path { stroke: var(--needle); }
-  .readouts { flex: 1; min-width: 130px; display: flex; flex-direction: column; gap: 8px; }
-  .dialrow .dial { width: 150px; height: 150px; }
-
-  /* ---------- bar gauges: square LED ladders in a squared slot ----------
-     .ladder paints two half-length runs of 4px segments that both start at
-     the center line, so the lit run (clipped with clip-path from --f) always
-     lines up with the ghost run behind it. */
-  .meters { display: grid; gap: 10px; align-items: stretch; }
-  .scale { display: flex; flex-direction: column; justify-content: space-between; height: 132px; font-family: var(--font-mono-stack); font-size: .62rem; color: var(--fg-muted); text-align: right; line-height: 1; }
-  .meter { display: flex; flex-direction: column; align-items: center; gap: 7px; font-size: .7rem; font-weight: 700; color: var(--fg-muted); min-width: 0; }
-  .meter output { font-family: var(--font-mono-stack); color: var(--fg); font-size: .74rem; }
-  .slot {
-    position: relative; border-radius: 6px; background: linear-gradient(180deg, var(--face-lo), var(--face-hi)); overflow: hidden; flex: none;
+  .lcd-trace .lcd-value { color: var(--trace); }
+  .graph {
+    display: block; width: 100%; height: 128px; border-radius: 12px;
+    background: linear-gradient(180deg, var(--face-lo), var(--face-hi));
     box-shadow: inset 0 3px 7px var(--face-shadow), inset 0 0 0 1px var(--panel-line), 0 1px 0 var(--well-lip);
   }
-  .slot-v { width: 30px; height: 132px; }
-  .slot-h { width: 100%; height: 26px; }
-  .ladder { position: absolute; inset: 4px; border-radius: 1px; background-repeat: no-repeat; }
-  .slot-v .ladder {
-    background-image:
-      repeating-linear-gradient(to top, transparent 0 1px, var(--seg) 1px 5px, transparent 5px 6px),
-      repeating-linear-gradient(to bottom, transparent 0 1px, var(--seg) 1px 5px, transparent 5px 6px);
-    background-size: 100% 50%, 100% 50%; background-position: top, bottom;
-  }
-  .slot-h .ladder {
-    background-image:
-      repeating-linear-gradient(to left, transparent 0 1px, var(--seg) 1px 5px, transparent 5px 6px),
-      repeating-linear-gradient(to right, transparent 0 1px, var(--seg) 1px 5px, transparent 5px 6px);
-    background-size: 50% 100%, 50% 100%; background-position: left, right;
-  }
-  .ladder-ghost { --seg: var(--gauge-ghost); }
-  .ladder-glow { position: absolute; inset: 0; filter: drop-shadow(0 0 4px var(--gauge-glow)); }
-  .ladder-fill { --seg: var(--gauge-fill); transition: clip-path .12s linear; }
-  .slot[data-alert="true"] .ladder-fill { --seg: var(--danger); }
-  .slot-zero { position: absolute; background: var(--tick); opacity: .6; }
-  .slot-v .slot-zero { left: 0; right: 0; top: 50%; height: 1px; margin-top: -.5px; }
-  .slot-h .slot-zero { top: 0; bottom: 0; left: 50%; width: 1px; margin-left: -.5px; }
+  .graph-wheels { height: 96px; }
+
   /* ---------- toast (sonner, unstyled) ---------- */
   .toast {
     display: flex; align-items: center; gap: 10px; width: 100%; padding: 12px 18px; border-radius: 22px; font-family: var(--font-body); font-weight: 600; font-size: .86rem;

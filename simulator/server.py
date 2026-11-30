@@ -42,7 +42,7 @@ import numpy as np
 from cloversat.geometry.geometry_constants import OMEGA_EARTH, R_EARTH
 from cloversat.geometry.quaternion import rotate_vector
 from cloversat.datatypes.command_types import Mode
-from tools.demo.run_demo import DT_S, DemoLoop, Frame, mode_label
+from tools.demo.run_demo import DT_S, PRESETS, DemoLoop, Frame, mode_label
 
 WEB_DIST = Path(__file__).resolve().parent / "web" / "dist"
 SPEEDS = (10.0, 50.0, 100.0, 250.0)
@@ -125,7 +125,11 @@ class DemoService:
     # ---- lifecycle -----------------------------------------------------
     def _new_loop(self, preset: str) -> None:
         self._stable_at: Optional[float] = None
-        self.loop = DemoLoop(preset=preset)
+        # Scenarios with a random launch tumble get a new seed each run (a
+        # different tumble and start attitude); the others repeat exactly.
+        random_start = PRESETS[preset].tumble_deg_s is not None
+        seed = int(np.random.default_rng().integers(1 << 31)) if random_start else 0
+        self.loop = DemoLoop(preset=preset, seed=seed)
         self._apply_step()
         self.preset = preset
         self.frame: Frame = self.loop.tick()

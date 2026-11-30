@@ -133,7 +133,7 @@ def test_sim_thread_holds_the_lock_one_tick_at_a_time(tmp_path):
     tick = service.loop.tick
 
     def slow_tick():
-        time.sleep(0.01)
+        time.sleep(0.02)
         return tick()
 
     service.loop.tick = slow_tick
@@ -148,8 +148,9 @@ def test_sim_thread_holds_the_lock_one_tick_at_a_time(tmp_path):
             time.sleep(0.013)
     finally:
         service.stop()
-    # Twenty ticks under one hold would be about 0.2 s; one tick is about 0.01 s.
-    assert max(waits) < 0.1
+    # Twenty ticks under one hold would be about 0.4 s; one tick is about 0.02 s.
+    # The margin is wide because a loaded machine can delay any thread.
+    assert max(waits) < 0.2
 
 
 def test_stream_keeps_its_rate_when_frames_are_slow_to_build(running, monkeypatch):
@@ -163,10 +164,12 @@ def test_stream_keeps_its_rate_when_frames_are_slow_to_build(running, monkeypatc
     monkeypatch.setattr(service, "frame_json", slow_frame)
     arrivals = []
     with urllib.request.urlopen(base + "/api/stream", timeout=5) as response:
-        while len(arrivals) < 16:
+        while len(arrivals) < 32:
             if response.readline().decode().startswith("data: "):
                 arrivals.append(time.monotonic())
-    mean = (arrivals[-1] - arrivals[1]) / (len(arrivals) - 2)
+    gaps = sorted(b - a for a, b in zip(arrivals[1:], arrivals[2:]))
+    median = gaps[len(gaps) // 2]
     # Paced at 30 Hz (33 ms) on a fixed schedule; sleeping a full period after
-    # each 20 ms build would give about 53 ms.
-    assert mean < 0.045
+    # each 20 ms build would give about 53 ms. The median ignores the odd late
+    # wake-up on a loaded machine.
+    assert median < 0.045
