@@ -1,0 +1,496 @@
+@import "tailwindcss";
+@import "@fontsource-variable/libre-franklin/wght.css";
+@import "@fontsource/barlow-condensed/500.css";
+@import "@fontsource/barlow-condensed/600.css";
+@import "@fontsource/barlow-condensed/700.css";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/* ==========================================================================
+   Tokens. Each theme is defined exactly once: light on :root, dark on
+   :root[data-theme="dark"]. index.html sets data-theme before first paint and
+   src/lib/theme.ts keeps it in step with the toggle and the system setting.
+
+   The page is one machined faceplate, edge to edge, with no cards. Controls
+   and gauges are set straight into it; engraved labels and grooves separate
+   the groups. Surfaces and text are pure neutrals (white in light, near-black
+   in dark); the Notre Dame palette is kept for components: keys, the accent
+   thumb, LEDs, the dial, gauge ink, pills, focus rings, and the 3D view.
+   ========================================================================== */
+:root {
+  /* faceplate: neutral white, no tint */
+  --bg: #f5f5f6; --bg-deep: #ffffff;
+  --panel-hi: #ffffff; --panel-lo: #f5f5f6; --panel-edge: rgba(255,255,255,.95); --panel-line: rgba(0,0,0,.08);
+  --drop: rgba(0,0,0,.20); --drop-soft: rgba(0,0,0,.09);
+  /* recessed wells */
+  --well: #e9e9eb; --well-in: rgba(0,0,0,.20); --well-lip: rgba(255,255,255,.95);
+  --socket: #d4d4d8; --press-in: rgba(0,0,0,.30);
+  /* neutral ink */
+  --fg: #111111; --fg-muted: #5c5c63; --engrave: rgba(255,255,255,.9);
+  /* keys: primary navy, secondary gold, outline = faceplate */
+  --primary-a: #143865; --primary-b: #0c2340; --primary-fg: #f8f4ec;
+  --key-a: #ffffff; --key-b: #ececee; --key-fg: #111111;
+  --secondary-a: #c2a556; --secondary-b: #ae9142; --secondary-fg: #0c2340;
+  /* gauge faces: light gray with navy ink (never black in light mode) */
+  --face-hi: #f3f3f5; --face-lo: #dedee2; --face-shadow: rgba(0,0,0,.26);
+  --gauge-ink: #0c2340; --gauge-dim: #5c5c63; --tick: #0c2340;
+  --gauge-fill: #0c2340; --gauge-ghost: rgba(12,35,64,.10); --gauge-glow: rgba(0,0,0,0); --needle: #0c2340;
+  /* gold trim (dial bezel, focus ring) */
+  --gold-a: #c2a556; --gold-b: #ae9142; --gold-c: #8c7535; --gold-ink: #0c2340;
+  /* status */
+  --danger-a: #d6243f; --danger: #c8102e; --ok: #0a843d; --warn: #d55e00; --info: #3d7fd9; --idle: #7c8798;
+  /* the 3D space view is dark in both themes */
+  --screen: #030812; --screen-fg: #cfe0ff; --screen-accent: #d39f10; --screen-orbit: #ae9142;
+  --screen-los: #c1cddd; --screen-atmosphere: #3d7fd9; --screen-sun: #fff4dd; --screen-ambient: #4a6aa8;
+  --screen-earth: #1c4f8f;
+  /* body axes on the orbit-view spacecraft: red, violet, light gray */
+  --axis-x: #ff5959; --axis-y: #cc80ff; --axis-z: #cccccc;
+  /* deployed solar panels: ND bright blue cells with darker grid lines, light aluminum back and frame */
+  --array-cell: #1c4f8f; --array-grid: #0c2340; --array-back: #c3c9d1; --array-frame: #9aa3ae;
+  /* desired-attitude glyph: solar-panel face ND bright blue, comm-patch face gold, ghost of the current attitude */
+  --glyph-body: #6b7480; --glyph-edge: #f2f2f2; --glyph-panel: #1c4f8f; --glyph-patch: #ae9142; --glyph-ghost: #cfe0ff;
+  /* what the spacecraft points at: comm beam gold, GPS cone sky blue, sun ray yellow, panel normal ND bright blue,
+     line of sight green while the station hears the spacecraft (downlink), gray otherwise; the sun ray is a
+     lighter, brighter yellow while the active mode aims at the sun */
+  --beam-comm: #d39f10; --beam-gps: #3d7fd9; --beam-zenith: #8fbaf2; --beam-sun: #ffd23f; --beam-sun-target: #ffe680; --beam-panel: #1c4f8f;
+  --beam-downlink: #3ddc84; --beam-idle: #7c8798;
+
+  --noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 .5 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='.35'/%3E%3C/svg%3E");
+  --font-head: "Galaxie Polaris Condensed", "Barlow Condensed", "Arial Narrow", Arial, sans-serif;
+  --font-body: "Galaxie Polaris", "Libre Franklin Variable", "Libre Franklin", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-mono-stack: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --ease: cubic-bezier(.4,0,.2,1);
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  /* faceplate: neutral near-black, no tint */
+  --bg: #0a0a0a; --bg-deep: #0a0a0a;
+  --panel-hi: #141414; --panel-lo: #0a0a0a; --panel-edge: rgba(255,255,255,.14); --panel-line: rgba(255,255,255,.07);
+  --drop: rgba(0,0,0,.7); --drop-soft: rgba(0,0,0,.45);
+  --well: #000000; --well-in: rgba(0,0,0,.8); --well-lip: rgba(255,255,255,.10);
+  --socket: #000000; --press-in: rgba(0,0,0,.85);
+  --fg: #f5f5f5; --fg-muted: #a1a1a6; --engrave: rgba(0,0,0,.7);
+  /* flipped: primary gold, secondary bright blue, outline = background */
+  --primary-a: #c2a556; --primary-b: #ae9142; --primary-fg: #0c2340;
+  --key-a: #1c1c1e; --key-b: #0a0a0a; --key-fg: #f5f5f5;
+  --secondary-a: #1c4f8f; --secondary-b: #143865; --secondary-fg: #f8f4ec;
+  /* near-black faces with gold ink */
+  --face-hi: #1c1c1e; --face-lo: #050505; --face-shadow: #000;
+  --gauge-ink: #d39f10; --gauge-dim: #8c7535; --tick: #d4d4d8;
+  --gauge-fill: #d39f10; --gauge-ghost: rgba(211,159,16,.11); --gauge-glow: rgba(211,159,16,.45); --needle: #d39f10;
+  color-scheme: dark;
+}
+
+/* Tailwind theme: utilities read the same variables, so they follow the theme. */
+@theme inline {
+  --color-background: var(--bg);
+  --color-foreground: var(--fg);
+  --color-muted-foreground: var(--fg-muted);
+  --color-primary: var(--primary-b);
+  --color-primary-foreground: var(--primary-fg);
+  --color-secondary: var(--secondary-b);
+  --color-secondary-foreground: var(--secondary-fg);
+  --color-destructive: var(--danger);
+  --color-ring: var(--gold-b);
+  --color-well: var(--well);
+  --color-gauge-ink: var(--gauge-ink);
+  --color-gauge-dim: var(--gauge-dim);
+  --color-gold: var(--gold-b);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-info: var(--info);
+  --color-idle: var(--idle);
+  --font-sans: var(--font-body);
+  --font-heading: var(--font-head);
+  --font-mono: var(--font-mono-stack);
+}
+
+@layer base {
+  html { overflow-x: hidden; }
+  body {
+    margin: 0; min-height: 100vh; overflow-x: hidden;
+    background: var(--bg-deep);
+    background-image: var(--noise), linear-gradient(180deg, var(--panel-hi), var(--panel-lo) 45%, var(--bg));
+    color: var(--fg);
+    font-family: var(--font-body); font-size: 15px; line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, a { -webkit-tap-highlight-color: transparent; }
+  button:not(:disabled), [role="tab"]:not([aria-disabled="true"]) { cursor: pointer; }
+  :focus-visible { outline: 3px solid var(--gold-b); outline-offset: 4px; }
+  code { font-family: var(--font-mono-stack); }
+}
+
+@layer components {
+  .num { font-variant-numeric: tabular-nums; }
+
+  /* ---------- surfaces ---------- */
+  .wrap {
+    padding-block: 18px 44px;
+    padding-left: max(22px, env(safe-area-inset-left, 0px)); padding-right: max(22px, env(safe-area-inset-right, 0px));
+    display: flex; flex-direction: column; gap: 22px;
+  }
+  .console { display: grid; gap: 28px; grid-template-columns: minmax(0, 1fr) 360px; align-items: start; }
+  .stack { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+  .panel { position: relative; min-width: 0; }
+  .cluster { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+  .groove { height: 2px; border: 0; margin: 0; background: linear-gradient(180deg, var(--well-in), var(--well-lip)); border-radius: 2px; opacity: .7; }
+  .engraved {
+    margin: 0 0 12px; font-family: var(--font-head); font-weight: 600; font-size: 1.05rem; letter-spacing: .12em;
+    text-transform: uppercase; color: var(--fg-muted); text-shadow: 0 1px 0 var(--engrave);
+  }
+  .note { color: var(--fg-muted); font-size: .8rem; margin: 0; }
+  .well { background: var(--well); box-shadow: inset 0 3px 7px var(--well-in), inset 0 -1px 0 var(--well-lip), 0 1px 0 var(--well-lip); }
+
+  /* ---------- LCD readouts: recessed gauge face, mono ink ---------- */
+  .lcd {
+    border-radius: 12px; background: linear-gradient(180deg, var(--face-lo), var(--face-hi)); color: var(--gauge-ink);
+    font-family: var(--font-mono-stack); min-width: 0;
+    box-shadow: inset 0 3px 7px var(--face-shadow), inset 0 0 0 1px var(--panel-line), 0 1px 0 var(--well-lip);
+    text-shadow: 0 0 8px var(--gauge-glow);
+  }
+  .lcd-label {
+    display: block; font-family: var(--font-body); font-size: .62rem; font-weight: 700; letter-spacing: .14em;
+    text-transform: uppercase; color: var(--gauge-dim); text-shadow: none; white-space: nowrap;
+  }
+  .lcd-wrap .lcd-label { white-space: normal; }
+  .lcd-value { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lcd-plate { padding: 7px 14px; min-width: 150px; }
+  .lcd-plate .lcd-value { font-size: 1.15rem; }
+  .lcd-utc { min-width: 236px; }
+  .lcd-readout { padding: 8px 12px; }
+  .lcd-readout .lcd-value { font-size: 1.25rem; }
+  .lcd-cell { padding: 10px 14px; }
+  .lcd-cell .lcd-value { font-size: 1.05rem; }
+
+  /* ---------- nameplate ---------- */
+  .plate { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  .mark { width: 62px; height: 56px; border-radius: 16px; flex: none; display: grid; place-items: center; padding: 8px; }
+  .mark img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 1px 1px rgba(0,0,0,.35)); }
+  .name { flex: 1 1 220px; min-width: 0; }
+  .name b {
+    display: block; font-family: var(--font-head); font-weight: 700; font-size: clamp(1.6rem, 3.6vw, 2.15rem);
+    letter-spacing: .1em; line-height: 1; text-shadow: 0 1px 0 var(--engrave);
+  }
+  .name span { font-size: .7rem; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; color: var(--fg-muted); }
+
+  /* ---------- status pill: solid fill, white bold word ---------- */
+  .pill {
+    display: inline-flex; align-items: center; gap: 7px; border-radius: 999px; padding: 7px 12px;
+    font-size: .78rem; font-weight: 700; line-height: 1; color: #fff; white-space: nowrap;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.3), inset 0 -1px 0 rgba(0,0,0,.25), 0 2px 4px var(--drop-soft);
+    transition: background-color .2s var(--ease);
+  }
+  .pill-ok { background: var(--ok); } .pill-info { background: var(--info); } .pill-warn { background: var(--warn); }
+  .pill-danger { background: var(--danger); } .pill-idle { background: var(--idle); }
+  .pill-gold { background: var(--gold-c); }
+  .pill svg { width: 11px; height: 11px; }
+
+  .led { width: 9px; height: 9px; border-radius: 50%; flex: none; background: radial-gradient(circle at 35% 30%, #fff, #7dffa8 35%, #0a843d); box-shadow: 0 0 8px #47ff8f; }
+  .led-off { background: radial-gradient(circle at 35% 30%, #77808f, #333c4b); box-shadow: inset 0 1px 2px rgba(0,0,0,.6); }
+  .led-gold { background: radial-gradient(circle at 35% 30%, #fff, #d39f10 35%, #ae9142); box-shadow: 0 0 8px #d39f10; }
+  .led-red { background: radial-gradient(circle at 35% 30%, #fff, #ff8a9b 35%, #c8102e); box-shadow: 0 0 8px #c8102e; }
+
+  /* ---------- screen: the one dark surface in both themes ---------- */
+  .screen {
+    position: relative; border-radius: 22px; overflow: hidden; background: var(--screen);
+    aspect-ratio: 16 / 10; max-height: calc(76vh - 40px); min-height: 260px; width: 100%; max-width: 100%;
+    box-shadow: inset 0 0 0 2px #000, inset 0 8px 24px #000, 0 2px 0 var(--well-lip), 0 -1px 0 var(--well-in);
+  }
+  .screen canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  .screen canvas:active { cursor: grabbing; }
+  .screen::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
+    background: linear-gradient(155deg, rgba(255,255,255,.10) 0%, rgba(255,255,255,0) 28%), radial-gradient(120% 90% at 50% 50%, transparent 60%, rgba(0,0,0,.55));
+  }
+  .offline {
+    position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; padding: 20px; text-align: center;
+    color: var(--screen-fg); background: radial-gradient(80% 80% at 50% 50%, rgba(3,8,18,.9), rgba(3,8,18,.6));
+  }
+  .offline h3 { margin: 0 0 6px; font-family: var(--font-head); font-weight: 700; font-size: 1.5rem; letter-spacing: .12em; text-transform: uppercase; color: var(--screen-accent); }
+  .offline p { margin: 0 0 10px; font-size: .86rem; }
+  .offline code { display: inline-block; padding: 7px 12px; border-radius: 10px; font-size: .86rem; color: var(--screen-accent); background: rgba(207,224,255,.08); box-shadow: inset 0 0 0 1px rgba(207,224,255,.18); user-select: all; }
+  .replay-keys { display: flex; align-items: center; gap: 10px; }
+  .controls { display: flex; align-items: center; gap: 14px 22px; flex-wrap: wrap; margin-top: 12px; }
+  .control { display: flex; align-items: center; gap: 10px; min-width: 0; max-width: 100%; }
+  .control-label {
+    font-family: var(--font-head); font-weight: 600; font-size: .86rem; letter-spacing: .12em; text-transform: uppercase;
+    color: var(--fg-muted); text-shadow: 0 1px 0 var(--engrave); white-space: nowrap;
+  }
+
+  /* ---------- push keys: the face dents INTO the faceplate ----------
+     Raised: gradient lit from above plus a drop shadow.
+     Pressed: scale down, reverse the gradient, swap the drop shadow for an
+     inner one. Never translate, never add a socket ring. */
+  .key {
+    --a: var(--key-a); --b: var(--key-b); --in: var(--press-in);
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; padding: 0 22px;
+    border-radius: 999px; font-weight: 700; font-size: .88rem; color: var(--key-fg); white-space: nowrap; text-decoration: none; user-select: none;
+    background: linear-gradient(180deg, var(--a), var(--b));
+    box-shadow: 0 7px 12px -3px var(--drop), 0 1px 2px var(--drop-soft), inset 0 1px 0 var(--panel-edge), inset 0 -2px 0 var(--panel-line);
+    transition: transform .09s var(--ease), box-shadow .09s var(--ease), filter .09s var(--ease), opacity .2s var(--ease);
+  }
+  .key:active:not(:disabled, [aria-disabled="true"]), .key[data-pressed-in="true"] {
+    transform: scale(.955); filter: brightness(.93) saturate(.92);
+    background: linear-gradient(180deg, var(--b), var(--a));
+    box-shadow: inset 0 6px 10px var(--in), inset 0 1px 2px var(--in), 0 1px 0 var(--well-lip);
+  }
+  .key:disabled, .key[aria-disabled="true"] { opacity: .5; cursor: not-allowed; box-shadow: 0 1px 2px var(--drop-soft), inset 0 1px 0 var(--panel-edge); }
+  .key-primary { --a: var(--primary-a); --b: var(--primary-b); --in: rgba(0,0,0,.5); color: var(--primary-fg); }
+  .key-secondary { --a: var(--secondary-a); --b: var(--secondary-b); --in: rgba(0,0,0,.45); color: var(--secondary-fg); }
+  .key-destructive { --a: var(--danger-a); --b: var(--danger); --in: rgba(60,0,10,.6); color: #fff; }
+  .key-round { width: 56px; min-height: 56px; padding: 0; }
+  /* back to live from the replay: Notre Dame gold in both themes, icon over a caption */
+  .key-live { --a: var(--gold-a); --b: var(--gold-b); --in: rgba(60,40,0,.45); color: var(--gold-ink); }
+  .key-round.key-live { flex-direction: column; gap: 3px; }
+  .key-live svg { width: 15px; height: 15px; }
+  .key-caption { font-family: var(--font-head); font-weight: 700; font-size: .68rem; letter-spacing: .12em; text-transform: uppercase; line-height: 1; }
+  .key-sm { min-height: 38px; padding: 0 16px; font-size: .82rem; }
+  .key svg { width: 17px; height: 17px; }
+
+  /* ---------- sliding selector: ONE thumb glides between positions ---------- */
+  .seg { position: relative; display: inline-flex; padding: 5px; border-radius: 999px; max-width: 100%; overflow-x: auto; scrollbar-width: none; flex: none; }
+  .seg::-webkit-scrollbar { display: none; }
+  .seg-thumb {
+    position: absolute; top: 5px; bottom: 5px; left: 0; width: 0; border-radius: 999px; pointer-events: none;
+    background: linear-gradient(180deg, var(--key-a), var(--key-b));
+    box-shadow: 0 4px 8px var(--drop), inset 0 1px 0 var(--panel-edge), inset 0 -2px 0 var(--panel-line);
+  }
+  .seg[data-ready="true"] .seg-thumb { transition: transform .22s var(--ease), width .22s var(--ease); }
+  .seg-accent .seg-thumb { background: linear-gradient(180deg, var(--primary-a), var(--primary-b)); box-shadow: 0 4px 8px var(--drop), inset 0 1px 0 rgba(255,255,255,.35), inset 0 -2px 0 rgba(0,0,0,.25); }
+  .seg-item {
+    position: relative; z-index: 1; min-height: 36px; padding: 0 16px; border-radius: 999px; font-weight: 700; font-size: .82rem;
+    white-space: nowrap; color: var(--fg-muted); display: inline-flex; align-items: center; gap: 7px; flex: none; user-select: none;
+    transition: color .2s var(--ease), transform .09s var(--ease), opacity .2s var(--ease);
+  }
+  .seg-item svg { width: 15px; height: 15px; }
+  .seg-item:active:not(:disabled) { transform: scale(.95); }
+  .seg-item:disabled { opacity: .55; cursor: not-allowed; }
+  .seg-item:focus-visible { outline-offset: -1px; }
+  .seg-item[data-on="true"], .seg-item[data-active] { color: var(--key-fg); }
+  .seg-accent .seg-item[data-on="true"], .seg-accent .seg-item[data-active] { color: var(--primary-fg); }
+
+  /* ---------- camera selector over the orbit view (top right) ---------- */
+  .view-switch { position: absolute; top: 12px; right: 12px; z-index: 1; }
+  .view-switch .seg { padding: 4px; }
+  .view-switch .seg-thumb { top: 4px; bottom: 4px; }
+  .view-switch .seg-item { min-height: 30px; padding: 0 13px; font-size: .76rem; }
+
+  /* ---------- sun cue over the orbit view ----------
+     Placed by the scene each frame (see src/components/orbit/sun-cue.ts): the
+     element's origin is the sun's screen point (disc) or a point on the border
+     toward it (edge). Only the label shows over the disc; the icon alone marks
+     it while it is behind the Earth (occluded); on the edge a sun
+     icon sits in a small dark puck with an arrow pointing out toward the sun. */
+  .sun-cue {
+    position: absolute; left: 0; top: 0; z-index: 1; width: 0; height: 0; pointer-events: none;
+    color: var(--screen-sun); transition: opacity .2s var(--ease);
+  }
+  .sun-cue[data-state="hidden"], .sun-cue[hidden] { display: none; }
+  .sun-cue[data-eclipse="true"] { opacity: .55; }
+  .sun-cue-icon {
+    position: absolute; left: -14px; top: -14px; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
+    background: color-mix(in srgb, var(--screen) 72%, transparent);
+    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--screen-sun) 70%, transparent), 0 0 12px color-mix(in srgb, var(--screen-sun) 45%, transparent);
+  }
+  .sun-cue-icon svg { width: 20px; height: 20px; }
+  .sun-cue-arrow { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+  .sun-cue-arrow svg { position: absolute; left: 16px; top: -8px; width: 16px; height: 16px; filter: drop-shadow(0 0 3px rgba(0,0,0,.8)); }
+  .sun-cue-label {
+    position: absolute; left: 0; top: 0; white-space: nowrap; line-height: 1;
+    font-family: var(--font-head); font-weight: 700; font-size: .78rem; letter-spacing: .14em; text-transform: uppercase;
+    text-shadow: 0 0 4px #000, 0 1px 2px #000;
+  }
+  .sun-cue[data-state="disc"] .sun-cue-icon, .sun-cue[data-state="disc"] .sun-cue-arrow, .sun-cue[data-state="occluded"] .sun-cue-arrow { display: none; }
+
+  /* ---------- key to the beams, cones, and rays (top-left of the orbit view) ---------- */
+  .legend {
+    position: absolute; left: 12px; top: 12px; z-index: 1; max-width: calc(100% - 200px);
+    border-radius: 14px; padding: 6px 10px; color: var(--screen-fg); font-size: .7rem; line-height: 1.2;
+    background: color-mix(in srgb, var(--screen) 70%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--screen-fg) 16%, transparent);
+  }
+  .legend summary {
+    cursor: pointer; user-select: none; font-family: var(--font-head); font-weight: 700; font-size: .74rem;
+    letter-spacing: .14em; text-transform: uppercase;
+  }
+  .legend ul { list-style: none; margin: 6px 0 2px; padding: 0; display: grid; gap: 4px; }
+  .legend li { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+  .legend svg { flex: none; }
+  .legend-axes { display: inline-flex; justify-content: space-between; width: 28px; flex: none; font-family: var(--font-mono-stack); font-size: .7rem; }
+
+  /* ---------- desired-attitude inset (bottom-left of the orbit view) ---------- */
+  .glyph {
+    position: absolute; left: 14px; bottom: 14px; z-index: 1; margin: 0; width: 168px; pointer-events: none;
+    border-radius: 16px; padding: 6px 6px 8px; color: var(--screen-fg);
+    background: color-mix(in srgb, var(--screen) 70%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--screen-fg) 16%, transparent);
+    transition: opacity .2s var(--ease);
+  }
+  .glyph canvas { display: block; width: 100%; aspect-ratio: 1 / 1; height: auto; cursor: default; touch-action: auto; }
+  .glyph[data-target="false"] canvas { opacity: .55; }
+  .glyph figcaption { display: flex; flex-direction: column; align-items: center; gap: 1px; text-align: center; line-height: 1.15; }
+  .glyph figcaption span { font-family: var(--font-head); font-weight: 700; font-size: .74rem; letter-spacing: .14em; text-transform: uppercase; color: var(--screen-fg); }
+  .glyph figcaption b { font-family: var(--font-mono-stack); font-size: .74rem; font-weight: 600; color: var(--screen-accent); }
+  .glyph[data-target="false"] figcaption b { color: color-mix(in srgb, var(--screen-fg) 60%, transparent); }
+
+  /* ---------- replay scrub bar (under the view) ----------
+     A slim recessed groove spanning the buffered last minute, a raised knob
+     at the playhead (right end while live), and a small gauge face with the
+     playhead's mission time. The knob's dot turns gold while replaying. */
+  .replay { --knob: 22px; display: flex; align-items: center; gap: 14px; margin-top: 10px; min-width: 0; }
+  .replay-track {
+    position: relative; flex: 1 1 auto; min-width: 120px; height: 24px; display: flex; align-items: center;
+    border-radius: 999px; cursor: pointer; touch-action: none; user-select: none;
+  }
+  .replay-track[aria-disabled="true"] { cursor: not-allowed; opacity: .55; }
+  .replay-track:focus-visible { outline-offset: 2px; }
+  .replay-groove { position: relative; display: block; width: 100%; height: 10px; border-radius: 999px; overflow: hidden; }
+  .replay-fill {
+    position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px;
+    width: calc(var(--knob) / 2 + (100% - var(--knob)) * var(--f, 1));
+    background: color-mix(in srgb, var(--gauge-fill) 30%, transparent);
+  }
+  .replay[data-mode="replay"] .replay-fill { background: color-mix(in srgb, var(--gold-b) 55%, transparent); }
+  .replay-thumb {
+    position: absolute; top: 50%; width: var(--knob); height: var(--knob); margin-top: calc(var(--knob) / -2); border-radius: 50%; pointer-events: none;
+    left: calc((100% - var(--knob)) * var(--f, 1));
+    background: linear-gradient(180deg, var(--key-a), var(--key-b));
+    box-shadow: 0 4px 8px var(--drop), 0 1px 2px var(--drop-soft), inset 0 1px 0 var(--panel-edge), inset 0 -2px 0 var(--panel-line);
+  }
+  .replay-thumb::after { content: ""; position: absolute; inset: 7px; border-radius: 50%; background: var(--gauge-fill); }
+  .replay[data-mode="replay"] .replay-thumb::after { background: var(--gold-b); box-shadow: 0 0 6px var(--gold-a); }
+  .replay-readout {
+    display: flex; align-items: baseline; justify-content: flex-end; gap: 8px; flex: none; min-width: 14.5em; padding: 4px 10px; border-radius: 9px;
+    font-size: .76rem; line-height: 1.2; white-space: nowrap;
+  }
+  .replay-readout b { font-weight: 600; }
+  .replay-dim { color: var(--gauge-dim); }
+
+  /* ---------- scenario selector and the separate restart key ---------- */
+  .control-scenarios { flex: 1 1 auto; flex-wrap: wrap; }
+  .scenario-detail { font-size: .74rem; color: var(--fg-muted); min-width: 0; }
+  .key.key-restart { gap: 8px; }
+
+  /* ---------- mode flow: latching lights driven by the flight software ----------
+     Indicators, not controls: no hover or press response. The active mode is
+     shown pushed in (scaled down, gradient reversed, inner shadow) with a lit
+     LED; the others stand raised with dark LEDs. */
+  .panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+  .flow { display: flex; align-items: stretch; gap: 4px; list-style: none; margin: 0; padding: 0; }
+  .flow-arrow { display: grid; place-items: center; flex: none; width: 10px; font-weight: 700; color: var(--fg-muted); }
+  .mode-light, .lamp {
+    display: flex; align-items: center; border-radius: 14px; font-weight: 700; color: var(--key-fg); cursor: default; user-select: none;
+    background: linear-gradient(180deg, var(--key-a), var(--key-b));
+    box-shadow: 0 7px 12px -3px var(--drop), 0 1px 2px var(--drop-soft), inset 0 1px 0 var(--panel-edge), inset 0 -2px 0 var(--panel-line);
+    transition: transform .18s var(--ease), box-shadow .18s var(--ease), filter .18s var(--ease);
+  }
+  .mode-light { flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: center; gap: 6px; min-height: 58px; padding: 6px 4px; font-size: .72rem; text-align: center; }
+  .mode-light span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .lamp { gap: 7px; min-height: 32px; padding: 0 11px; font-size: .72rem; white-space: nowrap; }
+  .mode-light[data-on="true"], .lamp[data-on="true"] {
+    transform: scale(.955); filter: brightness(.95); background: linear-gradient(180deg, var(--key-b), var(--key-a));
+    box-shadow: inset 0 6px 10px var(--press-in), inset 0 1px 2px var(--press-in), 0 1px 0 var(--well-lip);
+  }
+  .lamp-safe { margin-top: -4px; }
+  /* sub-modes sit in a recessed tray hung under OPERATIONAL (the last link of the chain) */
+  .submodes {
+    position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; list-style: none; margin: 14px 0 0; padding: 10px;
+    border-radius: 16px; background: var(--well);
+    box-shadow: inset 0 3px 7px var(--well-in), inset 0 -1px 0 var(--well-lip), 0 1px 0 var(--well-lip);
+  }
+  .submodes::before {
+    content: ""; position: absolute; top: -8px; right: 11%; width: 2px; height: 8px; background: var(--fg-muted); opacity: .45; border-radius: 1px;
+  }
+  .submodes .lamp { justify-content: flex-start; min-width: 0; }
+  .why-row { display: flex; align-items: center; gap: 10px; margin-top: 12px; min-height: 27px; }
+  .why { margin: 0; flex: 1; min-width: 0; font-size: .82rem; color: var(--fg-muted); overflow-wrap: anywhere; }
+  .why span { font-weight: 700; color: var(--fg); }
+
+  /* ---------- dial ---------- */
+  .dialrow { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+  .dial {
+    width: 168px; height: 168px; border-radius: 50%; flex: none; padding: 9px;
+    background: conic-gradient(from 210deg, var(--gold-c), var(--gold-a), var(--gold-b), var(--gold-a), var(--gold-c), var(--gold-b), var(--gold-c));
+    box-shadow: 0 10px 18px var(--drop), inset 0 1px 1px rgba(255,255,255,.7), inset 0 -2px 3px rgba(0,0,0,.35);
+  }
+  .dial svg { display: block; width: 100%; height: 100%; border-radius: 50%; background: radial-gradient(circle at 50% 35%, var(--face-hi), var(--face-lo) 78%); box-shadow: inset 0 4px 10px var(--face-shadow); }
+  .dial text { font-family: var(--font-mono-stack); fill: var(--tick); }
+  .dial .dial-value { fill: var(--gauge-ink); }
+  .dial-ticks { stroke: var(--tick); }
+  .dial-needle { transition: transform .12s linear, opacity .2s var(--ease); transform-origin: 75px 75px; }
+  .dial-needle path { stroke: var(--needle); }
+  .readouts { flex: 1; min-width: 130px; display: flex; flex-direction: column; gap: 8px; }
+  .dialrow .dial { width: 150px; height: 150px; }
+
+  /* ---------- bar gauges: square LED ladders in a squared slot ----------
+     .ladder paints two half-length runs of 4px segments that both start at
+     the center line, so the lit run (clipped with clip-path from --f) always
+     lines up with the ghost run behind it. */
+  .meters { display: grid; gap: 10px; align-items: stretch; }
+  .scale { display: flex; flex-direction: column; justify-content: space-between; height: 132px; font-family: var(--font-mono-stack); font-size: .62rem; color: var(--fg-muted); text-align: right; line-height: 1; }
+  .meter { display: flex; flex-direction: column; align-items: center; gap: 7px; font-size: .7rem; font-weight: 700; color: var(--fg-muted); min-width: 0; }
+  .meter output { font-family: var(--font-mono-stack); color: var(--fg); font-size: .74rem; }
+  .slot {
+    position: relative; border-radius: 6px; background: linear-gradient(180deg, var(--face-lo), var(--face-hi)); overflow: hidden; flex: none;
+    box-shadow: inset 0 3px 7px var(--face-shadow), inset 0 0 0 1px var(--panel-line), 0 1px 0 var(--well-lip);
+  }
+  .slot-v { width: 30px; height: 132px; }
+  .slot-h { width: 100%; height: 26px; }
+  .ladder { position: absolute; inset: 4px; border-radius: 1px; background-repeat: no-repeat; }
+  .slot-v .ladder {
+    background-image:
+      repeating-linear-gradient(to top, transparent 0 1px, var(--seg) 1px 5px, transparent 5px 6px),
+      repeating-linear-gradient(to bottom, transparent 0 1px, var(--seg) 1px 5px, transparent 5px 6px);
+    background-size: 100% 50%, 100% 50%; background-position: top, bottom;
+  }
+  .slot-h .ladder {
+    background-image:
+      repeating-linear-gradient(to left, transparent 0 1px, var(--seg) 1px 5px, transparent 5px 6px),
+      repeating-linear-gradient(to right, transparent 0 1px, var(--seg) 1px 5px, transparent 5px 6px);
+    background-size: 50% 100%, 50% 100%; background-position: left, right;
+  }
+  .ladder-ghost { --seg: var(--gauge-ghost); }
+  .ladder-glow { position: absolute; inset: 0; filter: drop-shadow(0 0 4px var(--gauge-glow)); }
+  .ladder-fill { --seg: var(--gauge-fill); transition: clip-path .12s linear; }
+  .slot[data-alert="true"] .ladder-fill { --seg: var(--danger); }
+  .slot-zero { position: absolute; background: var(--tick); opacity: .6; }
+  .slot-v .slot-zero { left: 0; right: 0; top: 50%; height: 1px; margin-top: -.5px; }
+  .slot-h .slot-zero { top: 0; bottom: 0; left: 50%; width: 1px; margin-left: -.5px; }
+  /* ---------- toast (sonner, unstyled) ---------- */
+  .toast {
+    display: flex; align-items: center; gap: 10px; width: 100%; padding: 12px 18px; border-radius: 22px; font-family: var(--font-body); font-weight: 600; font-size: .86rem;
+    color: var(--fg); background: linear-gradient(180deg, var(--panel-hi), var(--panel-lo)); box-shadow: 0 16px 32px var(--drop), inset 0 1px 0 var(--panel-edge);
+  }
+  .toast [data-icon] { color: var(--gold-b); display: inline-flex; }
+  .toast[data-type="error"] [data-icon] { color: var(--danger); }
+  .toast[data-type="success"] [data-icon] { color: var(--ok); }
+}
+
+@media (max-width: 1100px) {
+  .console { grid-template-columns: minmax(0, 1fr) 320px; gap: 22px; }
+}
+@media (max-width: 900px) {
+  .console { grid-template-columns: minmax(0, 1fr); }
+  .screen { aspect-ratio: 4 / 3; max-height: 70vh; }
+}
+@media (max-width: 520px) {
+  .wrap { padding-left: max(14px, env(safe-area-inset-left, 0px)); padding-right: max(14px, env(safe-area-inset-right, 0px)); }
+  .lcd-plate { flex: 1 1 140px; min-width: 0; }
+  .lcd-utc { flex-basis: 220px; min-width: 0; }
+  .view-switch { top: 8px; right: 8px; }
+  .screen { aspect-ratio: 1 / 1; border-radius: 18px; }
+  .legend { left: 8px; top: 8px; max-width: calc(100% - 150px); }
+  .legend:not([open]) { padding: 4px 9px; }
+  .glyph { width: 118px; left: 10px; bottom: 10px; padding: 4px 4px 6px; border-radius: 12px; }
+  .glyph figcaption span { font-size: .62rem; letter-spacing: .1em; }
+  .glyph figcaption b { font-size: .66rem; }
+  .control-scenarios { flex-direction: column; align-items: stretch; flex-basis: 100%; }
+  .flow { gap: 2px; }
+  .flow-arrow { width: 7px; }
+  .mode-light { font-size: .66rem; padding: 6px 2px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+}

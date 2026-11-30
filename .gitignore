@@ -33,3 +33,10 @@ cloversat/devices/hardware/vn100_library/dist/
 cloversat/devices/hardware/vn100_library/vnpy.egg-info/
 *.egg-info/
 .pytest_cache/
+
+# licensed fonts for the demo console
+tools/demo/fonts/*
+!tools/demo/fonts/README.md
+
+# simulator and demo logs
+logs/

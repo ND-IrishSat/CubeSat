@@ -118,3 +118,22 @@ def test_closed_loop_settles_on_target() -> None:
     assert _angle_between(physics.q, IDENTITY) < np.radians(0.5)
     assert np.linalg.norm(physics.omega_body) < 1e-3
     assert np.all(np.abs(physics.wheel_speeds) < physics.wheel_max_speed)
+
+
+def test_external_torque_changes_total_momentum_and_wheels_can_start_spinning() -> None:
+    sc = build_demo_config().spacecraft
+    physics = DemoPhysics(
+        inertia_body=sc.inertia_body,
+        wheel_inertia=sc.wheels[0].spin_axis_inertia,
+        wheel_matrix=sc.wheel_matrix,
+        wheel_max_speed=sc.wheels[0].max_speed,
+        q0=np.array([1.0, 0.0, 0.0, 0.0]),
+        wheel_speeds0=np.array([10.0, -20.0, 30.0]),
+    )
+    np.testing.assert_allclose(physics.wheel_speeds, [10.0, -20.0, 30.0])
+    h0 = physics.total_momentum_inertial()
+    torque = np.array([0.0, 0.0, 1e-5])
+    for _ in range(100):
+        physics.step(np.zeros(3), 0.1, tau_ext_body=torque)
+    # The body barely turns in 10 s, so inertial and body z nearly agree.
+    np.testing.assert_allclose(physics.total_momentum_inertial() - h0, torque * 10.0, atol=2e-6)

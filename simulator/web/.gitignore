@@ -1,0 +1,7 @@
+node_modules
+dist
+*.local
+
+# Licensed fonts are supplied by the user and never committed.
+public/fonts/licensed/*
+!public/fonts/licensed/README.md

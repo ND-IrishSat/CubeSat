@@ -1,110 +1,72 @@
 # executive/ — Layer 1
 
-Runs the spacecraft: starts everything up, picks the operating mode, watches
-health, deploys the panels, saves state that has to survive a reset, and queues
-telemetry. It reads `StateEstimate` (from estimation) and FDIR flags, and
-hands control a `ModeCommand`. Mode decisions **never** use sim truth.
+Runs the spacecraft: startup, operating modes, health, fault recovery,
+deployment, saved state and telemetry. It reads `StateEstimate` and FDIR flags
+and gives control a `ModeCommand`. Mode decisions **never** use sim truth.
 
-Each file's docstring covers its inputs, outputs and port notes. This page
-explains how the files fit together.
+- Fault handling: [docs/fdir.md](../../docs/fdir.md)
+- SAFE, resets, startup: [docs/safety.md](../../docs/safety.md)
+- State diagrams: [docs/state_flow.md](../../docs/state_flow.md)
+- Before final: [docs/finalization_checklist.md](../../docs/finalization_checklist.md)
 
-## Startup and tasks (`main.py`)
+## Tasks (`main.py`)
 
-`main.py` is the only module that loads a profile (`flight`, `sim` or
-`bertha`). It builds each module with its own params object, picks the device
-backend, and launches these tasks:
+`main.py` alone loads a profile (`flight`, `sim`, `bertha`) and builds the
+modules. Tasks share only queues or a state snapshot.
 
 | Task | Rate | Does |
 |---|---|---|
-| Control loop | ~10–20 Hz, hard deadline | devices → estimator → state manager (mode step ~1 Hz) → controller → allocation → actuation scheduler → devices |
-| Heartbeat / FDIR | ~1 Hz | `heartbeat` → `HealthReport`; `fdir_checks`; `watchdog_supervisor`; can force SAFE |
-| Telemetry | event / periodic | `telemetry` builds `TelemetryRecord`s into a queue for comms |
-| Slow I/O | async | GPS serial parsing, `persistence` writes; never blocks the control loop |
+| Control loop | 10–20 Hz | devices → estimator → state manager (~1 Hz) → controller → allocation → actuation scheduler → devices |
+| Heartbeat / FDIR | 1 Hz | health report → FDIR → recovery executor → watchdog kick |
+| Telemetry | event / periodic | queues records for comms |
+| Slow I/O | async | GPS parsing, persistence writes |
 
-Tasks talk only through queues or a shared state snapshot. They never call
-into each other.
+## Modes
 
-## Modes (`state_manager.py` + `*_mode.py`)
-
-`StateManager` holds one `ModeHandler` per mode, each with `enter`, `step`,
-`next_mode` and `exit`. `main.py` injects the handlers, so `state_manager.py`
-never imports the mode files. Exit criteria read **only** `StateEstimate` and
-`FdirFlags`.
-
-```
-          ┌──────────────────────────────────────────────┐
-          ▼                                              │
-BOOT ─► DETUMBLE ─► ORIENT_TRANSITION ─► OPERATIONAL ────┤
- │         ▲              │                              │
- │         └── rates high ┘          any mode ─(FDIR)─► SAFE ─(OQ-7)─┘
- └─ resume point from PersistedState (skip completed steps)
-```
+`StateManager` calls one injected `ModeHandler` per mode. Every boot goes
+through DETUMBLE.
 
 | Mode | Behavior | Exit |
 |---|---|---|
-| BOOT | Record the reset cause, load `PersistedState`, verify params, restore time, run boot-loop protection | Next mode in the progression, skipping completed steps |
-| DETUMBLE | Torquers only (B-cross, with B-dot as fallback) | Sensed rate below threshold on all axes for N s, with hysteresis (OQ-4) |
-| ORIENT_TRANSITION | Deploy if not deployed, acquire attitude (OQ-5), get a GPS fix | Deployed + attitude valid + GPS fix |
-| OPERATIONAL | SUN_POINT by default, with inertial hold in eclipse. GPS_POINT, GROUND_POINT and MOMENTUM_DUMP preempt it and always return to SUN_POINT (OQ-6) | FDIR fault → SAFE |
-| SAFE | Detumble, find the sun, hold. Minimal loads, beacon | Autonomous recovery (OQ-7) |
+| BOOT | Load state, restore time, verify params, wait for FDIR | DETUMBLE or SAFE |
+| DETUMBLE | Torquers only (B-cross, B-dot backup) | Rates low for N s (OQ-4) |
+| ORIENT_TRANSITION | Deploy, acquire attitude (OQ-5), GPS fix | Deployed + attitude + fix |
+| OPERATIONAL | SUN_POINT (inertial hold in eclipse); GPS_POINT, GROUND_POINT, MOMENTUM_DUMP preempt and return (OQ-6) | FDIR → SAFE |
+| SAFE | Passive; recovery and recharge | Reasons clear → DETUMBLE |
 
-There's no COAST mode: the eclipse hold inside SUN_POINT covers it.
+## Deployment
 
-## Health, FDIR and watchdog
-
-- **`heartbeat.py`** collects power, temperatures and panel currents at 1 Hz
-  into a `HealthReport`.
-- **`fdir_checks.py`** checks sensor freshness, estimator sanity (covariance,
-  quaternion norm), rate spikes and parameter ranges. It can mark sensors
-  degraded or force SAFE.
-- **`watchdog_supervisor.py`** tracks each subsystem's check-ins:
-  - **HEALTHY → LATE:** a check-in is missed. This is only logged.
-  - **LATE → STALLED:** N misses in a row. The supervisor calls `safe()` on the
-    subsystem's actuators and restarts its task and driver.
-  - **STALLED → HEALTHY or FAILED:** it recovers, or it goes FAILED after M
-    failed recoveries.
-  - **FAILED, non-critical:** the subsystem is disabled and the spacecraft runs
-    degraded.
-  - **FAILED, critical:** the supervisor saves state and reboots in a
-    controlled way.
-
-  The supervisor alone kicks the Pi's `/dev/watchdog`, and only while no
-  critical subsystem is FAILED. Per-subsystem settings live in
-  `ExecutiveParams.watchdog`.
-
-## Boot, persistence, deployment
-
-- **Persistence:** `persistence.py` saves `PersistedState` continuously as
-  three checksummed copies, with atomic writes and a majority vote on read. A
-  watchdog reset gets no graceful shutdown, so nothing can wait until shutdown
-  to save.
-- **Boot-loop protection:** `boot_mode.py` handles it, for example 3 resets in
-  10 minutes → minimal SAFE and disable the implicated subsystem. With no
-  uplink, this is the only way out of a boot loop.
-- **Deployment:** `deployment_sequence.py` runs preconditions (inhibit timer,
-  not deployed, attempts < limit) → `prepare` → verify → `deploy` → verify
-  `read_deployed` → persist → retry policy, and calls `safe()` in `finally`.
-  **Deployment never fires again after a reset once it's confirmed.**
+`deployment_sequence.py` (not built): preconditions (inhibit timer, not
+deployed, attempts left) → `prepare` → verify → `deploy` → confirm → save, with
+`safe()` in `finally`. It must never fire again once confirmed.
 
 ## Files
 
 | Status | Files |
 |---|---|
-| **Ready to start** | `state_manager.py`, `boot_mode.py`, `persistence.py`, `deployment_sequence.py`, `heartbeat.py`, `fdir_checks.py`, `watchdog_supervisor.py`, `main.py` (last, once modules exist) |
-| **Blocked** | `detumble_mode.py` (OQ-4 thresholds), `orient_transition_mode.py` (OQ-5), `operational_mode.py` (OQ-6), `safe_mode.py` (OQ-7), `telemetry.py` (OQ-9 format, OQ-8) |
-
-Good first picks: `persistence.py` (majority vote is easy to test) and
-`watchdog_supervisor.py` (a small state machine).
+| Built, tested | `state_manager`, `boot_mode`, `persistence`, `param_checks`, `fdir_checks`, `fault_containment`, `recovery_executor`, `actuator_safing`, `heartbeat`, `watchdog_supervisor` |
+| Partial | `safe_mode` (no sun-seek) |
+| Stub | `main`, `deployment_sequence` |
+| Stub, blocked | `detumble_mode` (OQ-4), `orient_transition_mode` (OQ-5), `operational_mode` (OQ-6), `telemetry` (OQ-8, OQ-9) |
 
 ## Legacy mapping
 
-| Legacy (`simulator.py` state) | Now |
+| Legacy (`simulator.py`) | Now |
 |---|---|
-| `detumble` | DETUMBLE (exit must use sensed data, not `self.states`) |
+| `detumble` | DETUMBLE (exit on sensed data, not true state) |
 | `idle` | SUN_POINT with eclipse hold |
 | `target_point` | wheel PD behind GPS_POINT / GROUND_POINT |
 | `point` (nadir) | archived |
-| `demagnetize` | not a mode; part of `control/actuation_scheduler.py` |
+| `demagnetize` | part of `control/actuation_scheduler.py` |
 
-The `check_state()` bugs (one if/elif chain; detumble exit on true state) are
-marked `TODO(bug)` in `state_manager.py` and `detumble_mode.py`.
+# State/Mode Conditions
+
+X = Potentially used (supplement), N = Neccessary
+
+Pointing/Operational
+Sensors | Sun Point | GPS Point | Ground Point | Momentum Dump | Low Power
+| --- | --- | --- | --- | --- |  --- |
+Sun Sensor | N | X | X | -- | -- |
+Gyroscope | X | N | N | X | -- |
+
+

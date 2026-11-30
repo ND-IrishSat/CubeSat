@@ -23,7 +23,7 @@ import numpy as np
 
 from cloversat.config.control_params import ControlParams
 from cloversat.config.flight_profile import FlightConfig
-from cloversat.config.spacecraft_params import SpacecraftParams, WheelSpec
+from cloversat.config.spacecraft_params import SpacecraftParams, TorquerSpec, WheelSpec
 
 # ---- Reaction wheel (Rawan's steel wheel) ----
 WHEEL_SPIN_INERTIA = 47510.09e-9  # [kg*m^2], from 47510.09 g*mm^2
@@ -34,6 +34,26 @@ WHEEL_MAX_TORQUE = 0.45e-3  # [N*m], slides' operating torque (assumed)
 # ---- Spacecraft body (3 kg 2U, long axis +Z) ----
 SAT_MASS = 3.0  # [kg]
 SAT_DIMENSIONS = np.array([0.1, 0.1, 0.227])  # [m]
+
+
+# ---- Antennas (PLACEHOLDERS until the comms team supplies the patch patterns) ----
+COMM_HALF_BEAMWIDTH = np.radians(10.0)  # narrow: the station must be within 10 deg of the comm boresight
+GPS_HALF_FOV = np.radians(45.0)  # wider: the GPS patch tracks with zenith within 45 deg
+
+# ---- Magnetorquers (legacy air-core coil, legacy/params.py) ----
+TORQUER_TURNS = 341
+TORQUER_AREA = 0.007901  # [m^2]
+TORQUER_RESISTANCE = 41.9  # [ohm]
+TORQUER_INDUCTANCE = 8.0  # [H]; not a TorquerSpec field, passed to the coil model
+TORQUER_MAX_VOLTAGE = 5.0  # [V]
+TORQUER_MAX_CURRENT = 0.4  # [A]
+
+# ---- Detumble and momentum dump (placeholders sized for the demo) ----
+BCROSS_GAIN = 2.0e-4  # B-cross k: saturates the coils above about 0.3 deg/s
+DUMP_GAIN = 1.0e-2  # [1/s]
+# The coils shed only about 1e-6 N*m*s per second, so the band is narrow.
+DUMP_H_START = 2.5e-3  # [N*m*s], about 500 RPM on one wheel
+DUMP_H_STOP = 2.0e-3  # [N*m*s]
 
 
 def _box_inertia(mass: float, dims: np.ndarray) -> np.ndarray:
@@ -73,11 +93,28 @@ def build_demo_config() -> FlightConfig:
     spacecraft = SpacecraftParams(
         inertia_body=_box_inertia(SAT_MASS, SAT_DIMENSIONS),
         dimensions=SAT_DIMENSIONS.copy(),
-        # Placeholder mounting normals until mechanical confirms placement.
-        panel_normal_body=np.array([1.0, 0.0, 0.0]),
+        # Mounting normals (placeholders until mechanical confirms placement).
+        # The deployed panels face opposite the comm patch, so the +Z small
+        # face points at the sun in sun point; the GPS patch is assumed on +Z
+        # too. Sun sensors are planned on both Z faces and two side faces;
+        # +X is the side sensor the targets roll toward the sun.
+        panel_normal_body=np.array([0.0, 0.0, 1.0]),
         comm_patch_normal_body=np.array([0.0, 0.0, -1.0]),
         gps_patch_normal_body=np.array([0.0, 0.0, 1.0]),
+        sun_sensor_normal_body=np.array([1.0, 0.0, 0.0]),
         wheels=wheels,
+        comm_half_beamwidth=COMM_HALF_BEAMWIDTH,
+        gps_half_fov=GPS_HALF_FOV,
+        torquers=[
+            TorquerSpec(
+                axis_body=axis,
+                dipole_per_amp=TORQUER_TURNS * TORQUER_AREA,
+                resistance=TORQUER_RESISTANCE,
+                max_voltage=TORQUER_MAX_VOLTAGE,
+                max_current=TORQUER_MAX_CURRENT,
+            )
+            for axis in np.eye(3)
+        ],
         # Placeholder layout: three orthogonal wheels, one per body axis (columns).
         wheel_matrix=np.eye(3),
     )
@@ -86,6 +123,10 @@ def build_demo_config() -> FlightConfig:
         kp=KP,
         kd=KD,
         max_wheel_torque=WHEEL_MAX_TORQUE,
+        bcross_gain=BCROSS_GAIN,
+        dump_gain=DUMP_GAIN,
+        dump_h_start=DUMP_H_START,
+        dump_h_stop=DUMP_H_STOP,
     )
 
     return FlightConfig(

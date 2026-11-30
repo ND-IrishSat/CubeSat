@@ -35,8 +35,15 @@ def sun_target(
     patch_normal_body: Vec3,
     q: Quat,
     s_body_measured: Optional[Vec3] = None,
+    secondary_body: Optional[Vec3] = None,
+    secondary_ref_eci: Optional[Vec3] = None,
 ) -> AttitudeTarget:
     """Target attitude: panel normal -> sun, patch normal -> Earth (secondary).
+
+    The secondary pair defaults to the patch toward nadir. Pass
+    ``secondary_body`` and ``secondary_ref_eci`` to use another pair, which is
+    needed when the patch is parallel to the panel normal (it then cannot set
+    the roll); see ``control/roll_reference.py``.
 
     Args:
         s_eci: Predicted sun unit vector, ECI.
@@ -45,6 +52,9 @@ def sun_target(
         patch_normal_body: Patch boresight to aim at Earth with the free roll (unit), body.
         q: Current attitude estimate (used to rotate a measured sun vector to ECI).
         s_body_measured: Valid measured sun unit vector in body, or None.
+        secondary_body: Body axis whose direction fixes the roll, or None for
+            ``patch_normal_body``.
+        secondary_ref_eci: Where that axis should point (ECI), or None for nadir.
 
     Returns:
         Target with ``omega_target_body`` zero (inertial hold).
@@ -69,11 +79,16 @@ def sun_target(
             valid=False,
         )
 
+    if (secondary_body is None) != (secondary_ref_eci is None):
+        raise ValueError("pass both secondary_body and secondary_ref_eci, or neither")
+    if secondary_body is None:
+        secondary_body = patch_normal_body
+        secondary_ref_eci = -np.asarray(r_eci, dtype=np.float64) / position_norm
     q_target = align(
         primary_body=panel_normal_body,
         primary_ref=sun_eci / sun_norm,
-        secondary_body=patch_normal_body,
-        secondary_ref=-np.asarray(r_eci, dtype=np.float64) / position_norm,
+        secondary_body=secondary_body,
+        secondary_ref=secondary_ref_eci,
     )
     return AttitudeTarget(
         q_target=q_target,

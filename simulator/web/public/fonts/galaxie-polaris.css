@@ -1,0 +1,16 @@
+/* Galaxie Polaris is a licensed typeface. Drop the .woff2 files listed in
+   licensed/README.md into public/fonts/licensed/ and these rules pick them up.
+   While the files are absent the browser falls through to the bundled
+   fallbacks (Libre Franklin and Barlow Condensed) named next in each stack. */
+@font-face { font-family: "Galaxie Polaris"; font-style: normal; font-weight: 400; font-display: swap;
+  src: url("/fonts/licensed/GalaxiePolaris-Book.woff2") format("woff2"); }
+@font-face { font-family: "Galaxie Polaris"; font-style: normal; font-weight: 500 600; font-display: swap;
+  src: url("/fonts/licensed/GalaxiePolaris-Medium.woff2") format("woff2"); }
+@font-face { font-family: "Galaxie Polaris"; font-style: normal; font-weight: 700; font-display: swap;
+  src: url("/fonts/licensed/GalaxiePolaris-Bold.woff2") format("woff2"); }
+@font-face { font-family: "Galaxie Polaris"; font-style: normal; font-weight: 800; font-display: swap;
+  src: url("/fonts/licensed/GalaxiePolaris-Heavy.woff2") format("woff2"); }
+@font-face { font-family: "Galaxie Polaris Condensed"; font-style: normal; font-weight: 500 600; font-display: swap;
+  src: url("/fonts/licensed/GalaxiePolarisCondensed-Medium.woff2") format("woff2"); }
+@font-face { font-family: "Galaxie Polaris Condensed"; font-style: normal; font-weight: 700; font-display: swap;
+  src: url("/fonts/licensed/GalaxiePolarisCondensed-Bold.woff2") format("woff2"); }

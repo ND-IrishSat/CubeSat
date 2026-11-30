@@ -112,3 +112,19 @@ def test_sun_sample_passes_flight_conditioning(world) -> None:
     assert conditioned.valid
     assert np.isclose(np.linalg.norm(conditioned.value), 1.0)
     assert np.allclose(conditioned.value, sample.value)
+
+
+def test_magnetometer_reads_the_field_in_body_frame(world) -> None:
+    from cloversat.devices.interfaces.mag_interface import MagInterface
+    from tools.demo.sensors import DemoMagnetometer
+
+    physics, inputs = world
+    mag = DemoMagnetometer(physics, inputs)
+    mag.init()
+    assert isinstance(mag, MagInterface) and mag.self_test().passed
+    sample = mag.read_mag()
+    r_eci, _ = inputs.orbit_truth(physics.t)
+    truth = rotate_vector(physics.q, inputs.mag_field_eci(physics.t, r_eci))
+    assert sample.valid and sample.t == physics.t
+    np.testing.assert_allclose(sample.value, truth, atol=5 * inputs.scenario.mag_noise_t)
+    assert 18e-6 < np.linalg.norm(truth) < 60e-6

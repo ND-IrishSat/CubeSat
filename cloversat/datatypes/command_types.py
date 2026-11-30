@@ -59,7 +59,9 @@ class ActuatorCommand:
     """Controller output for this tick, before allocation.
 
     Attributes:
-        wheel_torque_body: Requested wheel torque [N*m].
+        wheel_torque_body: Torque requested *on the body* from the wheels
+            [N*m]. Wheel momentum changes at minus this, so the motor torque
+            has the opposite sign.
         dipole_body: Requested magnetic dipole [A*m^2].
         source: Name of the law that produced it (for telemetry).
     """

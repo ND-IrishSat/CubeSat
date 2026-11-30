@@ -47,7 +47,13 @@ def control_tick(modules: dict[str, Any], t: float) -> None:
 
 
 def run(config: FlightConfig) -> None:
-    """Launch the control loop, heartbeat, telemetry, and slow-I/O tasks."""
+    """Launch the control loop, heartbeat, telemetry, and slow-I/O tasks.
+
+    Order matters. First bring up the buses (recovering a stuck I2C bus), then
+    ``actuator_safing.safe_actuators`` on every actuator, before anything else
+    is loaded or started: a reset leaves the other boards as they were. Pass its
+    results to the first ``FdirChecks.evaluate``.
+    """
     raise NotImplementedError
 
 

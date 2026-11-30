@@ -75,6 +75,10 @@ class SpacecraftParams:
         wheels: One spec per wheel.
         wheel_matrix: Spin axes as columns, (3, n_wheels).
         residual_dipole_body: Known residual dipole [A*m^2].
+        comm_half_beamwidth: Comm patch half-power half-beamwidth [rad]: the
+            station must be within this angle of the boresight to hear us.
+        gps_half_fov: GPS patch half-angle of usable sky [rad]: the receiver
+            can only track with zenith inside this cone.
     """
 
     inertia_body: Optional[npt.NDArray[np.float64]] = None
@@ -87,3 +91,5 @@ class SpacecraftParams:
     wheels: Optional[list[WheelSpec]] = None
     wheel_matrix: Optional[npt.NDArray[np.float64]] = None
     residual_dipole_body: Optional[Vec3] = None
+    comm_half_beamwidth: Optional[float] = None
+    gps_half_fov: Optional[float] = None

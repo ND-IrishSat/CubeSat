@@ -23,6 +23,7 @@ Related open questions: none.
 """
 from __future__ import annotations
 from cloversat.geometry.quaternion import from_rotation_matrix
+from cloversat.geometry.vector_math import cross
 
 from cloversat.datatypes.vector_types import Quat, Vec3
 import numpy as np
@@ -58,13 +59,13 @@ def align(
     # Two nonparallel vectors are already enough to determine the orientation uniquely. 
     # But to calculate that orientation using our chosen rotation-matrix approach, we construct a complete set of three axes.
     # We then tell the computer: Here's the satellite's three axes, and here's where those three axes should point. Find the rotation connecting them.
-    body_normal = normalize(np.cross(primary_body, secondary_body)) 
-    ref_normal = normalize(np.cross(primary_ref, secondary_ref))
+    body_normal = normalize(cross(primary_body, secondary_body)) 
+    ref_normal = normalize(cross(primary_ref, secondary_ref))
 
     # The original secondary vector might not be perpendicular to the primary vector. 
     # We need to fix that before building our rotation matrix. Because w need X, Y, Z independent columns
-    body_secondary_orth = normalize(np.cross(body_normal, primary_body)) #body_normal is guaranteed to be orthogonal to primary_body
-    ref_secondary_orth = normalize(np.cross(ref_normal, primary_ref)) 
+    body_secondary_orth = normalize(cross(body_normal, primary_body)) #body_normal is guaranteed to be orthogonal to primary_body
+    ref_secondary_orth = normalize(cross(ref_normal, primary_ref)) 
 
     B = np.column_stack((primary_body, body_secondary_orth, body_normal))   # B - constructed axes in body frame
     R = np.column_stack((primary_ref, ref_secondary_orth, ref_normal))      # R - constructed axes in inertial frame
@@ -95,8 +96,8 @@ def is_degenerate(primary: Vec3, secondary: Vec3, tol_rad: float = 1e-3) -> bool
 
     Assumes both input vectors are unit vectors.
     """
-    cross = np.cross(primary, secondary)
-    return np.linalg.norm(cross) < np.sin(tol_rad)
+    product = cross(primary, secondary)
+    return np.linalg.norm(product) < np.sin(tol_rad)
 
 
 def fallback_secondary(primary: Vec3) -> Vec3:
@@ -113,7 +114,7 @@ def fallback_secondary(primary: Vec3) -> Vec3:
     if is_degenerate(primary, reference):       # If the primary vector is near parallel to the reference, the cross product is the zero vector which doesn't help 
         reference = np.array([0.0, 1.0, 0.0])   # pick +Y as the reserve/backup reference vector    
 
-    perpendicular = np.cross(primary, reference)    # Find a vector perpendicular to the primary
+    perpendicular = cross(primary, reference)    # Find a vector perpendicular to the primary
     return normalize(perpendicular)
 
 """

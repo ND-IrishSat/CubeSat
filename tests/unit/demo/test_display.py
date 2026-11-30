@@ -11,7 +11,7 @@ pytest.importorskip("pyquaternion")
 # tools/ is not an installed package; make the repo root importable for this test.
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from cloversat.datatypes.command_types import SubMode  # noqa: E402
+from cloversat.datatypes.command_types import Mode, SubMode  # noqa: E402
 from cloversat.geometry.quaternion import from_rotation_matrix  # noqa: E402
 from tools.analysis.visualizer import rotate_points_by_quaternion  # noqa: E402
 from tools.demo.display import (  # noqa: E402
@@ -49,6 +49,8 @@ def test_wheel_bar_fill_and_colour() -> None:
 def test_hud_lines_follow_the_mode() -> None:
     loop = DemoLoop()
     frame = loop.tick()
+    frame.mode = Mode.OPERATIONAL  # the first tick is detumble now that modes switch on their own
+    frame.submode = SubMode.SUN_POINT
 
     sun_lines = hud_lines(frame, 10.7, loop.t_start)
     frame.submode = SubMode.GROUND_POINT
@@ -61,6 +63,9 @@ def test_hud_lines_follow_the_mode() -> None:
 
 def test_status_says_turning_or_on_target() -> None:
     frame = DemoLoop().tick()  # starts tumbled, far from the target
+    frame.mode = Mode.OPERATIONAL  # the first tick is detumble (no target) now that modes switch on their own
+    frame.submode = SubMode.SUN_POINT
+    frame.pointing_error_rad = np.radians(90.0)
 
     assert "TURNING TO TARGET" in hud_lines(frame, 10.7, 0.0)[2]
     frame.pointing_error_rad = np.radians(1.0)

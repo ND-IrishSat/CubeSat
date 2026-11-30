@@ -8,11 +8,23 @@ Outputs:  Orbit truth, noisy GPS, sun direction, station line of sight and
 Status:   [NEW] demo-only, not flight code
 Port from: none
 
-Deliberately simple stand-ins (not flight models):
+Two levels of realism, chosen by ``DemoScenario.epoch_utc``:
+
+Real-world mode (``epoch_utc`` set; the normal, detumble and operational
+presets): Earth turns from its real orientation at that UTC (GMST), the sun is
+the real sun for that date (low-precision almanac) with cylindrical-shadow
+eclipses, and the orbit is integrated with gravity plus J2 and runs for as
+many orbits as the demo lasts. The first pass is still aimed at Notre Dame at
+``pass_time_s``; later passes happen wherever the real orbit puts them.
+
+Simple mode (``epoch_utc`` None, the default and the ``pass`` preset):
     - Circular two-body orbit, no J2. Aimed so the first pass goes straight
       over the station at ``pass_time_s``.
     - Spherical Earth, rotation angle = OMEGA_EARTH * t (ECI and ECEF aligned at t = 0).
     - Fixed sun direction (the real sun barely moves over a few-minute demo), no eclipse.
+    - Magnetic field: a dipole tilted to the geomagnetic pole, turning with the
+      Earth (about 20 to 50 uT in this orbit). Enough for detumble and momentum
+      dumping; not IGRF.
     - Gaussian noise placeholders, not sensor specs.
 
 Time ``t`` is physical sim time [s] from the start of the run; time warp is
@@ -27,7 +39,18 @@ import numpy as np
 
 from cloversat.datatypes.vector_types import Quat, Vec3
 from cloversat.geometry.geometry_constants import MU_EARTH, OMEGA_EARTH, R_EARTH
+from cloversat.estimation.sun_model import sun_direction_eci
+from cloversat.geometry.frames import gmst, utc_to_jd
+from cloversat.geometry.geometry_constants import J2
 from cloversat.geometry.quaternion import multiply, unit
+from cloversat.geometry.vector_math import cross
+
+DIPOLE_B0: float = 3.12e-5
+"""Equatorial surface field of the dipole [T]."""
+
+_POLE_LAT, _POLE_LON = np.radians(80.65), np.radians(-72.68)  # geomagnetic north pole (IGRF-13)
+# The dipole moment points away from the geomagnetic north pole.
+_MOMENT_ECEF = -np.array([np.cos(_POLE_LAT) * np.cos(_POLE_LON), np.cos(_POLE_LAT) * np.sin(_POLE_LON), np.sin(_POLE_LAT)])
 
 
 @dataclass
@@ -47,6 +70,9 @@ class DemoScenario:
         attitude_noise_rad: Attitude noise, 1-sigma per axis [rad].
         gyro_noise_radps: Gyro white noise, 1-sigma per axis [rad/s].
         seed: Random seed, so a run is repeatable.
+        epoch_utc: UTC of sim time 0 [s since the Unix epoch] for real-world
+            mode (real Earth orientation, real sun, eclipses, J2 orbit), or
+            None for the simple fixed-sun, two-body demo.
     """
 
     altitude_m: float = 500e3
@@ -58,6 +84,8 @@ class DemoScenario:
     sun_dir_eci: Vec3 = field(default_factory=lambda: np.array([-0.5, 0.8, 0.3]))
     gps_pos_noise_m: float = 10.0
     gps_vel_noise_mps: float = 0.1
+    epoch_utc: Optional[float] = None
+    mag_noise_t: float = 1.0e-7
     attitude_noise_rad: float = np.radians(0.5)
     gyro_noise_radps: float = 1e-4
     seed: Optional[int] = 0
@@ -98,16 +126,59 @@ class DemoInputs:
         # Argument of latitude u where the ground track reaches the station's
         # latitude (ascending), then the RAAN that puts it at the station's
         # inertial longitude at that time.
+        self.real_world = s.epoch_utc is not None
+        self.theta0 = gmst(utc_to_jd(s.epoch_utc)) if self.real_world else 0.0
         i = s.inclination_rad
         u_pass = np.arcsin(np.sin(s.station_lat_rad) / np.sin(i))
-        station_ra = s.station_lon_rad + OMEGA_EARTH * s.pass_time_s
+        station_ra = s.station_lon_rad + self.earth_angle(s.pass_time_s)
         self.raan = station_ra - np.arctan2(np.cos(i) * np.sin(u_pass), np.cos(u_pass))
         self.u0 = u_pass - self.mean_motion * s.pass_time_s
+        # Real-world mode: integrate from the aimed circular state with J2,
+        # keeping states on a fixed grid so any time can be reached quickly.
+        self._grid_dt = 10.0
+        self._grid: list[np.ndarray] = []
+        self._recent: dict[float, np.ndarray] = {}  # the same few times are asked for every tick
+        if self.real_world:
+            r0, v0 = self._circular(0.0)
+            self._grid.append(np.concatenate((r0, v0)))
+        self._sun_fixed = (
+            sun_direction_eci(s.epoch_utc) if self.real_world else np.asarray(s.sun_dir_eci, dtype=np.float64)
+        )
+
+    # ---- Time and Earth rotation ----
+
+    def earth_angle(self, t: float) -> float:
+        """ECEF -> ECI rotation angle at sim time ``t`` [rad] (GMST in real-world mode)."""
+        return self.theta0 + OMEGA_EARTH * t
+
+    def utc(self, t: float) -> Optional[float]:
+        """UTC at sim time ``t`` [s since the Unix epoch], or None in simple mode."""
+        return None if self.scenario.epoch_utc is None else self.scenario.epoch_utc + t
 
     # ---- Orbit ----
 
     def orbit_truth(self, t: float) -> tuple[Vec3, Vec3]:
         """True position [m] and velocity [m/s], ECI."""
+        if not self.real_world:
+            return self._circular(t)
+        if t < 0.0:
+            raise ValueError("real-world orbit starts at t = 0")
+        cached = self._recent.get(t)
+        if cached is None:
+            k = int(t // self._grid_dt)
+            while len(self._grid) <= k:
+                self._grid.append(_rk4_j2(self._grid[-1], self._grid_dt))
+            cached = self._grid[k]
+            rest = t - k * self._grid_dt
+            if rest > 0.0:
+                cached = _rk4_j2(cached, rest)
+            if len(self._recent) > 16:
+                self._recent.clear()
+            self._recent[t] = cached
+        return cached[:3].copy(), cached[3:].copy()
+
+    def _circular(self, t: float) -> tuple[Vec3, Vec3]:
+        """Two-body circular orbit (simple mode, and the real-world start state)."""
         i, raan = self.scenario.inclination_rad, self.raan
         u = self.u0 + self.mean_motion * t
         cu, su = np.cos(u), np.sin(u)
@@ -128,20 +199,30 @@ class DemoInputs:
 
     # ---- Sun ----
 
-    def sun_eci(self) -> Vec3:
-        """Fixed unit sun direction, ECI."""
-        sun = np.asarray(self.scenario.sun_dir_eci, dtype=np.float64)
-        return sun / np.linalg.norm(sun)
+    def sun_eci(self, t: Optional[float] = None) -> Vec3:
+        """Unit sun direction, ECI: the real sun at ``t`` in real-world mode, else fixed."""
+        if self.real_world and t is not None:
+            return sun_direction_eci(self.scenario.epoch_utc + t)
+        return self._sun_fixed / np.linalg.norm(self._sun_fixed)
+
+    def in_eclipse(self, t: float, r_eci: Vec3) -> bool:
+        """True if the satellite is in Earth's (cylindrical) shadow. Never in simple mode."""
+        if not self.real_world:
+            return False
+        sun = self.sun_eci(t)
+        r = np.asarray(r_eci, dtype=np.float64)
+        along = float(np.dot(r, sun))
+        return along < 0.0 and float(np.linalg.norm(r - along * sun)) < R_EARTH
 
     # ---- Ground station ----
 
     def station_eci(self, t: float) -> tuple[Vec3, Vec3]:
         """Station position [m] and velocity [m/s], ECI (spherical, rotating Earth)."""
         s = self.scenario
-        lon = s.station_lon_rad + OMEGA_EARTH * t
+        lon = s.station_lon_rad + self.earth_angle(t)
         cl = np.cos(s.station_lat_rad)
         r = R_EARTH * np.array([cl * np.cos(lon), cl * np.sin(lon), np.sin(s.station_lat_rad)])
-        v = np.cross(np.array([0.0, 0.0, OMEGA_EARTH]), r)
+        v = cross(np.array([0.0, 0.0, OMEGA_EARTH]), r)
         return r, v
 
     def station_view(self, r_sat_eci: Vec3, v_sat_eci: Vec3, t: float) -> StationView:
@@ -154,7 +235,7 @@ class DemoInputs:
         # Rate of the unit line of sight: omega = d x d_dot.
         los_dot = v_st - np.asarray(v_sat_eci, dtype=np.float64)
         d_dot = (los_dot - direction * np.dot(direction, los_dot)) / dist
-        rate = np.cross(direction, d_dot)
+        rate = cross(direction, d_dot)
 
         up = r_st / np.linalg.norm(r_st)
         elevation = float(np.arcsin(np.clip(np.dot(up, -direction), -1.0, 1.0)))
@@ -164,6 +245,23 @@ class DemoInputs:
             elevation_rad=elevation,
             visible=elevation >= self.scenario.min_elevation_rad,
         )
+
+    # ---- Magnetic field ----
+
+    def mag_field_eci(self, t: float, r_eci: Vec3) -> Vec3:
+        """True geomagnetic field [T] at ``r_eci``: tilted dipole fixed to the Earth."""
+        angle = self.earth_angle(t)
+        c, s = np.cos(angle), np.sin(angle)
+        moment = np.array([c * _MOMENT_ECEF[0] - s * _MOMENT_ECEF[1], s * _MOMENT_ECEF[0] + c * _MOMENT_ECEF[1], _MOMENT_ECEF[2]])
+        r = np.asarray(r_eci, dtype=np.float64)
+        distance = float(np.linalg.norm(r))
+        r_hat = r / distance
+        return DIPOLE_B0 * (R_EARTH / distance) ** 3 * (3.0 * float(moment @ r_hat) * r_hat - moment)
+
+    def noisy_mag(self, b_true_body: Vec3) -> Vec3:
+        """True field in body plus Gaussian white noise [T]."""
+        noise = self._rng.normal(0.0, self.scenario.mag_noise_t, 3)
+        return np.asarray(b_true_body, dtype=np.float64) + noise
 
     # ---- Attitude and gyro ----
 
@@ -177,3 +275,25 @@ class DemoInputs:
         """True body rate plus Gaussian white noise [rad/s]."""
         noise = self._rng.normal(0.0, self.scenario.gyro_noise_radps, 3)
         return np.asarray(omega_true_body, dtype=np.float64) + noise
+
+
+def _gravity_j2(r: np.ndarray) -> np.ndarray:
+    """Gravitational acceleration with J2 [m/s^2]."""
+    x, y, z = r
+    r2 = x * x + y * y + z * z
+    rn = np.sqrt(r2)
+    factor = 1.5 * J2 * MU_EARTH * R_EARTH**2 / rn**5
+    z2 = 5.0 * z * z / r2
+    return -MU_EARTH / (r2 * rn) * r + factor * np.array([x * (z2 - 1.0), y * (z2 - 1.0), z * (z2 - 3.0)])
+
+
+def _rk4_j2(state: np.ndarray, dt: float) -> np.ndarray:
+    """One RK4 step of [r, v] under gravity + J2."""
+    def f(x: np.ndarray) -> np.ndarray:
+        return np.concatenate((x[3:], _gravity_j2(x[:3])))
+
+    k1 = f(state)
+    k2 = f(state + 0.5 * dt * k1)
+    k3 = f(state + 0.5 * dt * k2)
+    k4 = f(state + dt * k3)
+    return state + dt / 6.0 * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
