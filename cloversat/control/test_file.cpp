@@ -17,7 +17,7 @@ using Quat = std::array<double, 4>; // [q1, q2, q3, q4] where q4 is scalar part
 using Mat3 = std::array<std::array<double, 3>, 3>;
 
 struct State {
-    Quat q;   // Attitude quaternion [q1, q2, q3, q4]
+    Quat q;   //  Attitude quaternion [q1, q2, q3, q4]
     Vec3 w;   // Body angular velocity [w1, w2, w3] (rad/s)
 };
 
@@ -135,7 +135,7 @@ Vec3 computeControl(const State& s, const Quat& qc, const Mat3& Jn,
     return vecAdd(vecAdd(gyro_cancel, rate_fb), quat_fb);
 }
 
-// Coupled nonlinear equations of motion: Eqs. (1), (4a), (4b)
+// Coupled nonlinear equations of motion
 State derivatives(const State& s, const Mat3& J_true, const Mat3& J_true_inv, const Vec3& u) {
     Mat3 Om = skewOmega(s.w);
     Vec3 q_vec{s.q[0], s.q[1], s.q[2]};
@@ -183,7 +183,7 @@ State rk4Step(const State& s, double dt, const Quat& qc,
     return next;
 }
 
-// -------------------- SVG Plot Generation --------------------
+// -------------------- Plotting -------------------  //
 
 struct PlotBox {
     double x, y, w, h;
@@ -376,7 +376,7 @@ void writeSVGPlot(const std::string& filename, const std::vector<ControllerCase>
     out << svg.str();
 }
 
-// -------------------- ASCII Terminal Plot --------------------
+// -------------------- ASCII Terminal Plot -------------------- // /
 
 void printAsciiConvergence(const std::vector<Sample>& hist) {
     const int rows = 16;
