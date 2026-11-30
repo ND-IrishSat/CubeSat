@@ -17,7 +17,10 @@ sun with a patch aimed at Earth in free roll).
 
 Degenerate case: if the primary and secondary references (or body vectors)
 are parallel, the secondary constraint is undefined. Fall back to any
-perpendicular secondary and report it via the ``degenerate`` flag.
+perpendicular secondary. 
+
+Later, consider adding functionality to report this
+degenerate case via some ``degenerate`` flag.
 
 Related open questions: none.
 """
@@ -40,18 +43,20 @@ def align(
     Refs are in the inertial frame. Uses the degenerate fallback when the
     secondary pair is parallel to the primary pair.
     """
+    # Normalize all 4 vector parameters
     primary_body = normalize(primary_body)
     primary_ref = normalize(primary_ref)
     secondary_body = normalize(secondary_body)
     secondary_ref = normalize(secondary_ref)
 
+    # Check if the primary and secondary vectors are parallel and supply orthogonal vector if parallel
     if is_degenerate(primary_body, secondary_body):
         secondary_body = fallback_secondary(primary_body)
 
     if is_degenerate(primary_ref, secondary_ref):
         secondary_ref = fallback_secondary(primary_ref)
 
-    # Need to work toward a rotation matrix: 3x3 matrix with 3 column vectors (each a independent vector in x, y, and z). Must describe a rigid rotation
+    # This code is working toward a rotation matrix: 3x3 matrix with 3 column vectors (each a independent vector in x, y, and z). Must describe a rigid rotation
     # Construct a third, orthonormal vector 
 
     # Why? Because a 3D rotation matrix needs three perpendicular axes to describe a complete orientation.
@@ -69,7 +74,7 @@ def align(
     B = np.column_stack((primary_body, body_secondary_orth, body_normal))   # B - constructed axes in body frame
     R = np.column_stack((primary_ref, ref_secondary_orth, ref_normal))      # R - constructed axes in inertial frame
 
-    # Form the rotation marix
+    # Form the rotation marix. Map inertial coordinates to body coordinates.
     rotation_matrix = B @ R.T
     # quaternion.py uses from_rotation_matric() to return a quaternion
     return from_rotation_matrix(rotation_matrix)
