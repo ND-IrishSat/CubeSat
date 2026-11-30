@@ -274,13 +274,13 @@ void writeSVGPlot(const std::string& filename, const std::vector<ControllerCase>
      style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background:#f8fafc;">
 )";
 
-    // Main Header
+    //header 
     svg << "<text x=\"710\" y=\"32\" text-anchor=\"middle\" font-size=\"18\" font-weight=\"bold\" fill=\"#0f172a\">"
         << "Quaternion Feedback Regulator for Spacecraft Eigenaxis Rotations (Wie, Weiss, &amp; Arapostathis, 1989)</text>\n";
     svg << "<text x=\"710\" y=\"52\" text-anchor=\"middle\" font-size=\"12.5\" fill=\"#475569\">"
         << "Initial Attitude q(0) = [0.57, 0.57, 0.57, 0.159] (161.7 deg)  -&gt;  Target Attitude qc = [0, 0, 0, 1]  |  10% Inertia Uncertainty, w(0) = 0.01 rad/s</text>\n";
 
-    // Top Legend
+    //  legend
     double lx = 195.0;
     for (const auto& c : cases) {
         svg << "<line x1=\"" << lx << "\" y1=\"74\" x2=\"" << (lx + 34) << "\" y2=\"74\" stroke=\""
@@ -328,7 +328,7 @@ void writeSVGPlot(const std::string& filename, const std::vector<ControllerCase>
                   [](const Sample& s){ return s.w[0]; }, c.color, c.dash, 2.1);
     }
 
-    // Panel 4: Control Torque u1 vs Time
+    // Panel 4: Control Torque u1 vs time
     PlotBox p4{colX[0], rowY[1], pw, ph, 0.0, 100.0, -130.0, 40.0,
                "Control Torque u1 vs. Time", "Time (s)", "Torque u1 (N*m)"};
     drawAxes(svg, p4, 5, 6, false, true);
@@ -337,7 +337,7 @@ void writeSVGPlot(const std::string& filename, const std::vector<ControllerCase>
                   [](const Sample& s){ return s.u[0]; }, c.color, c.dash, 2.0);
     }
 
-    // Panel 5: Phase-Plane q2 vs q1 (Straight Line = Eigenaxis Rotation)
+    // Panel 5: Phase-Plane q2 vs q1 (straight line = eigenaxis rotation)
     PlotBox p5{colX[1], rowY[1], pw, ph, -0.3, 0.7, -0.3, 0.7,
                "Eigenaxis Trajectory: q2 vs. q1", "q1", "q2"};
     drawAxes(svg, p5, 5, 5, true, true);
@@ -376,30 +376,31 @@ void writeSVGPlot(const std::string& filename, const std::vector<ControllerCase>
     out << svg.str();
 }
 
-// -------------------- ASCII Terminal Plot -------------------- // /
+// unessecary
+// // -------------------- ASCII Terminal Plot -------------------- //
 
-void printAsciiConvergence(const std::vector<Sample>& hist) {
-    const int rows = 16;
-    const int cols = 68;
-    std::vector<std::string> grid(rows, std::string(cols, ' '));
+// void printAsciiConvergence(const std::vector<Sample>& hist) {
+//     const int rows = 16;
+//     const int cols = 68;
+//     std::vector<std::string> grid(rows, std::string(cols, ' '));
 
-    for (const auto& s : hist) {
-        int c = std::clamp(static_cast<int>(std::round((s.t / 100.0) * (cols - 1))), 0, cols - 1);
-        int r_phi = std::clamp(rows - 1 - static_cast<int>(std::round((s.eigenangle_deg / 180.0) * (rows - 1))), 0, rows - 1);
-        int r_q4  = std::clamp(rows - 1 - static_cast<int>(std::round(((s.q[3] + 0.1) / 1.2) * (rows - 1))), 0, rows - 1);
-        grid[r_phi][c] = '*';
-        if (grid[r_q4][c] == ' ') grid[r_q4][c] = '.';
-    }
+//     for (const auto& s : hist) {
+//         int c = std::clamp(static_cast<int>(std::round((s.t / 100.0) * (cols - 1))), 0, cols - 1);
+//         int r_phi = std::clamp(rows - 1 - static_cast<int>(std::round((s.eigenangle_deg / 180.0) * (rows - 1))), 0, rows - 1);
+//         int r_q4  = std::clamp(rows - 1 - static_cast<int>(std::round(((s.q[3] + 0.1) / 1.2) * (rows - 1))), 0, rows - 1);
+//         grid[r_phi][c] = '*';
+//         if (grid[r_q4][c] == ' ') grid[r_q4][c] = '.';
+//     }
 
-    std::cout << "\nASCII Convergence Plot (Case 4: K = kJ) | '*' = Eigenangle phi(t) [180..0 deg], '.' = q4(t) [0..1]\n";
-    std::cout << "180 deg +" << std::string(cols, '-') << "+\n";
-    for (int r = 0; r < rows; ++r) {
-        double deg = 180.0 * (rows - 1 - r) / (rows - 1);
-        std::cout << std::setw(6) << std::fixed << std::setprecision(0) << deg << "  |" << grid[r] << "|\n";
-    }
-    std::cout << "  0 deg +" << std::string(cols, '-') << "+\n";
-    std::cout << "        t = 0s" << std::string(cols - 14, ' ') << "t = 100s\n";
-}
+//     std::cout << "\nASCII Convergence Plot (Case 4: K = kJ) | '*' = Eigenangle phi(t) [180..0 deg], '.' = q4(t) [0..1]\n";
+//     std::cout << "180 deg +" << std::string(cols, '-') << "+\n";
+//     for (int r = 0; r < rows; ++r) {
+//         double deg = 180.0 * (rows - 1 - r) / (rows - 1);
+//         std::cout << std::setw(6) << std::fixed << std::setprecision(0) << deg << "  |" << grid[r] << "|\n";
+//     }
+//     std::cout << "  0 deg +" << std::string(cols, '-') << "+\n";
+//     std::cout << "        t = 0s" << std::string(cols - 14, ' ') << "t = 100s\n";
+// }
 
 // -------------------- Main Simulation Driver --------------------
 
