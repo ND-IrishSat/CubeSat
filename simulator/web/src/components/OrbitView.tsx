@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import type { SimConfig, SimFrame } from "@/lib/api";
+import type { SimConfig } from "@/lib/api";
 import { playback } from "@/lib/playback";
 import type { Connection } from "@/lib/sim-store";
 import { onThemeChange, prefersReducedMotion } from "@/lib/theme";
 import { AttitudeIcon } from "./AttitudeIcon";
+import { FlightReadouts } from "./FlightReadouts";
 import { OfflineNotice } from "./OfflineNotice";
 import { Segmented } from "./ui/segmented";
 import { ViewLegend } from "./ViewLegend";
@@ -17,14 +18,13 @@ const CAMERAS = [
 interface OrbitViewProps {
   connection: Connection;
   config: SimConfig | null;
-  frame: SimFrame | null;
 }
 
 /**
  * The one 3D view: Earth, orbit, station, and the spacecraft with what it
  * points at, the desired-attitude inset, and the Earth / Follow camera selector.
  */
-export function OrbitView({ connection, config, frame }: OrbitViewProps) {
+export function OrbitView({ connection, config }: OrbitViewProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const sunCueRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<OrbitScene | null>(null);
@@ -36,7 +36,7 @@ export function OrbitView({ connection, config, frame }: OrbitViewProps) {
     if (!canvas) return;
     let scene: OrbitScene;
     try {
-      scene = new OrbitScene({ canvas, getFrame: (now) => playback.frameAt(now), getEpoch: () => playback.epoch, reducedMotion: prefersReducedMotion, sunCue: sunCueRef.current });
+      scene = new OrbitScene({ canvas, getFrame: (now) => playback.frameAt(now), onTick: (tick) => playback.onTick(tick), getEpoch: () => playback.epoch, reducedMotion: prefersReducedMotion, sunCue: sunCueRef.current });
     } catch {
       setFailed(true); // no WebGL
       return;
@@ -96,10 +96,11 @@ export function OrbitView({ connection, config, frame }: OrbitViewProps) {
         </div>
       ) : (
         <>
-          <AttitudeIcon config={config} frame={frame} />
+          <AttitudeIcon config={config} />
           <ViewLegend />
           <div className="view-switch">
             <Segmented aria-label="Camera" value={camera} options={CAMERAS} onValueChange={setCamera} />
+            <FlightReadouts />
           </div>
         </>
       )}

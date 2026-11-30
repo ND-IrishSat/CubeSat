@@ -40,18 +40,24 @@ from urllib.parse import urlparse
 import numpy as np
 
 from cloversat.geometry.geometry_constants import OMEGA_EARTH, R_EARTH
-from cloversat.geometry.quaternion import rotate_vector
+from cloversat.geometry.quaternion import rotate_vector, to_rotation_matrix
 from cloversat.datatypes.command_types import Mode
 from tools.demo.run_demo import DT_S, PRESETS, DemoLoop, Frame, mode_label
 
 WEB_DIST = Path(__file__).resolve().parent / "web" / "dist"
-SPEEDS = (10.0, 50.0, 100.0, 250.0)
+SPEEDS = (10.0, 50.0, 100.0, 250.0, 500.0)
 """Sim seconds per wall second the console can choose."""
-FAST_STEP_ABOVE = 100.0
-FAST_STEP_S = 0.25
-"""Above ``FAST_STEP_ABOVE``x the control and physics step grows from 0.1 s to
-0.25 s so the loop can keep up. Tested: same mode sequence and pass pointing
-within about 0.1 deg of the 0.1 s run, no faults."""
+STEPS = ((100.0, DT_S), (250.0, 0.25), (float("inf"), 0.5))
+"""Control and physics step [s] by speed: (up to this speed, step). Larger
+steps at high speed keep the tick rate near 1000/s so the loop keeps up.
+Tested on the Normal scenario against the 0.1 s run: same mode sequence within
+about 12 s, pass pointing within about 0.2 deg (median 0.39-0.41 deg), no
+faults."""
+
+
+def step_for(speed: float) -> float:
+    """Control and physics step [s] for a speed."""
+    return next(step for upper, step in STEPS if speed <= upper)
 STABLE_HOLD_WALL_S = 3.0
 """Wall seconds the detumble scenario holds once stable before it restarts."""
 STREAM_HZ_RUNNING = 30.0
@@ -62,6 +68,45 @@ stream threads run."""
 LOG_EVERY_S = 1.0
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "[::1]"}
 _RAD2DEG = 180.0 / np.pi
+
+
+def attitude_lvlh_deg(q: np.ndarray, r_eci: np.ndarray, v_eci: np.ndarray) -> dict[str, float]:
+    """Body attitude relative to the local orbit frame (LVLH), as roll, pitch, yaw [deg].
+
+    LVLH: x along the direction of travel (in the orbit plane), z to nadir,
+    y opposite the orbit normal. Angles are the 3-2-1 (yaw, then pitch, then
+    roll) rotation from LVLH to the body; all zero means body axes on LVLH.
+    """
+    z = -r_eci / np.linalg.norm(r_eci)
+    h = np.cross(r_eci, v_eci)
+    y = -h / np.linalg.norm(h)
+    x = np.cross(y, z)
+    body_from_eci = to_rotation_matrix(q)
+    m = body_from_eci @ np.column_stack((x, y, z))  # body <- LVLH
+    pitch = np.arcsin(np.clip(-m[0, 2], -1.0, 1.0))
+    roll = np.arctan2(m[1, 2], m[2, 2])
+    yaw = np.arctan2(m[0, 1], m[0, 0])
+    return {"roll": float(roll * _RAD2DEG), "pitch": float(pitch * _RAD2DEG), "yaw": float(yaw * _RAD2DEG)}
+
+
+def ground_track(r_eci: np.ndarray, v_eci: np.ndarray, earth_angle: float) -> tuple[float, float]:
+    """Heading of the ground track [deg from north, clockwise] and ground speed [km/s].
+
+    Uses the velocity relative to the rotating Earth, projected onto the local
+    horizontal and scaled down to the surface.
+    """
+    c, s = np.cos(-earth_angle), np.sin(-earth_angle)
+    rot = np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])  # ECEF <- ECI
+    r = rot @ r_eci
+    v = rot @ (v_eci - np.cross([0.0, 0.0, OMEGA_EARTH], r_eci))
+    up = r / np.linalg.norm(r)
+    east = np.cross([0.0, 0.0, 1.0], up)
+    east /= np.linalg.norm(east)
+    north = np.cross(up, east)
+    v_east, v_north = float(v @ east), float(v @ north)
+    heading = (np.degrees(np.arctan2(v_east, v_north)) + 360.0) % 360.0
+    ground_speed = np.hypot(v_east, v_north) * R_EARTH / np.linalg.norm(r) / 1000.0
+    return float(heading), float(ground_speed)
 
 SCENARIOS = [
     {"name": "normal", "label": "Normal", "start": "BOOT", "detail": "Boot \u2192 detumble \u2192 orient \u2192 operational"},
@@ -79,7 +124,7 @@ MODES = [
 ]
 SUBMODES = [
     {"key": "SUN_POINT", "label": "Sun point", "detail": "Panel to sun"},
-    {"key": "MOMENTUM_DUMP", "label": "Momentum dump", "detail": "Unload wheels"},
+    {"key": "MOMENTUM_DUMP", "label": "Mom. Dump", "detail": "Momentum dump: unload wheels"},
     {"key": "GROUND_POINT", "label": "Ground point", "detail": "Notre Dame"},
     {"key": "GPS_POINT", "label": "GPS point", "detail": "Patch to zenith"},
 ]
@@ -132,12 +177,17 @@ class DemoService:
         self.loop = DemoLoop(preset=preset, seed=seed)
         self._apply_step()
         self.preset = preset
-        self.frame: Frame = self.loop.tick()
+        self.loop.step()
         self.rows.clear()
-        self._next_log_t = self.frame.t
+        self._next_log_t = self.loop.physics.t
+
+    @property
+    def frame(self) -> Frame:
+        """Display frame for the latest step (built on demand; call under the lock)."""
+        return self.loop.frame()
 
     def _apply_step(self) -> None:
-        self.loop.dt = FAST_STEP_S if self.speed > FAST_STEP_ABOVE else DT_S
+        self.loop.dt = step_for(self.speed)
 
     def start(self) -> None:
         self._thread.start()
@@ -178,12 +228,15 @@ class DemoService:
                 while debt >= self.loop.dt and time.monotonic() < deadline:
                     with self._lock:
                         dt = self.loop.dt
-                        t_before = self.frame.t
-                        self.frame = self.loop.tick() if self.loop.physics.t < self.loop.t_end else self._restart()
+                        t_before = self.loop.physics.t
+                        if self.loop.physics.t < self.loop.t_end:
+                            self.loop.step()
+                        else:
+                            self._restart()
                         debt -= dt
                         window_sim += dt
-                        if self.frame.t < t_before:
-                            self._next_log_t = self.frame.t
+                        if self.loop.physics.t < t_before:
+                            self._next_log_t = self.loop.physics.t
                         self._maybe_log()
             else:
                 debt = 0.0
@@ -193,13 +246,14 @@ class DemoService:
             self.shown_warp = shown
             time.sleep(0.004)
 
-    def _restart(self) -> Frame:
+    def _restart(self) -> None:
         self.loop.reset()
-        return self.loop.tick()
+        self.loop.step()
 
     # ---- recording -----------------------------------------------------
     def _maybe_log(self) -> None:
-        if self.frame.t + 1e-9 < self._next_log_t:
+        # Checked on sim time so the frame is only built for rows that are logged.
+        if self.loop.physics.t + 1e-9 < self._next_log_t:
             return
         self._next_log_t = self.frame.t + LOG_EVERY_S
         row = self._row(self.frame)
@@ -267,6 +321,11 @@ class DemoService:
             "station_elevation_deg": float(view.elevation_rad * _RAD2DEG),
         }
 
+    def _orbit_share_pct(self) -> dict[str, float]:
+        """Percent of the last orbit (rolling) spent in each mode, keyed like ``mode_key`` in the console."""
+        share, _ = self.loop.mode_share(float(self.loop.inputs.period_s))
+        return {key: round(100.0 * frac, 2) for key, frac in share.items()}
+
     def frame_json(self) -> dict[str, Any]:
         with self._lock:
             f = self.frame
@@ -279,6 +338,7 @@ class DemoService:
                 "GPS POINT": ("GPS patch to zenith", f.patch_zenith_angle_rad),
             }.get(label, ("Solar panel to sun", f.panel_sun_angle_rad))
             submode = f.submode.name if (f.mode is Mode.OPERATIONAL and f.submode is not None) else None
+            heading, ground_speed = ground_track(geo["r_eci"], geo["v_eci"], geo["earth_angle"])
             return {
                 "t": round(f.t, 3), "t_rel": round(f.t - self.loop.t_start, 3),
                 "running": self.running, "scenario": self.preset, "speed": self.speed, "dt": self.loop.dt,
@@ -306,6 +366,11 @@ class DemoService:
                 "gps_fix_age_s": round(float(f.gps_fix_age_s), 1),
                 "station_eci": geo["station_eci"].tolist(),
                 "station_visible": bool(f.station_visible), "station_elevation_deg": geo["station_elevation_deg"],
+                "orbit_share_pct": self._orbit_share_pct(),
+                "attitude_lvlh_deg": attitude_lvlh_deg(f.q_true, geo["r_eci"], geo["v_eci"]),
+                "heading_deg": heading,
+                "speed_km_s": float(np.linalg.norm(geo["v_eci"]) / 1000.0),
+                "ground_speed_km_s": ground_speed,
                 "disk": self._log_file is not None, "rows": len(self.rows),
                 "log_path": str(self.log_path) if self.log_path else None,
             }
@@ -318,8 +383,7 @@ class DemoService:
             return {
                 "name": "SHAMROCK",
                 "dt": DT_S,
-                "fast_step_above": FAST_STEP_ABOVE,
-                "fast_step_s": FAST_STEP_S,
+                "steps": [{"up_to_speed": None if upper == float("inf") else upper, "dt": step} for upper, step in STEPS],
                 "orbit": {
                     "altitude_km": scenario.altitude_m / 1000.0,
                     "inclination_deg": float(np.degrees(scenario.inclination_rad)),

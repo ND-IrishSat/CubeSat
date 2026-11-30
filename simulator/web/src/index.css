@@ -41,6 +41,9 @@
      (Okabe-Ito blue, orange, reddish purple; darkened for the light face) */
   --graph-grid: rgba(12,35,64,.13); --graph-zero: rgba(12,35,64,.55); --graph-text: #5c5c63; --graph-ok-band: rgba(10,132,61,.12);
   --trace-w1: #0072b2; --trace-w2: #b35900; --trace-w3: #a3487e;
+  /* mode colors (replay bar and lamp swatches): Okabe-Ito, darkened for the light face */
+  --mode-BOOT: #7c8798; --mode-DETUMBLE: #a3487e; --mode-ORIENT_TRANSITION: #3d8fc4; --mode-OPERATIONAL: #5c5c63;
+  --mode-SUN_POINT: #c98a00; --mode-MOMENTUM_DUMP: #b34e00; --mode-GROUND_POINT: #0072b2; --mode-GPS_POINT: #008a65; --mode-SAFE: #c8102e;
   /* status */
   --danger-a: #d6243f; --danger: #c8102e; --ok: #0a843d; --warn: #d55e00; --info: #3d7fd9; --idle: #7c8798;
   /* the 3D space view is dark in both themes */
@@ -85,6 +88,8 @@
   --gauge-fill: #d39f10; --gauge-glow: rgba(211,159,16,.45);
   --graph-grid: rgba(255,255,255,.09); --graph-zero: rgba(255,255,255,.45); --graph-text: #a1a1a6; --graph-ok-band: rgba(61,220,132,.10);
   --trace-w1: #56b4e9; --trace-w2: #e69f00; --trace-w3: #cc79a7;
+  --mode-BOOT: #8e8e93; --mode-DETUMBLE: #cc79a7; --mode-ORIENT_TRANSITION: #56b4e9; --mode-OPERATIONAL: #a1a1a6;
+  --mode-SUN_POINT: #e69f00; --mode-MOMENTUM_DUMP: #d55e00; --mode-GROUND_POINT: #2b8fd6; --mode-GPS_POINT: #009e73; --mode-SAFE: #ff3b5c;
   color-scheme: dark;
 }
 
@@ -197,6 +202,14 @@
   .led-off { background: radial-gradient(circle at 35% 30%, #77808f, #333c4b); box-shadow: inset 0 1px 2px rgba(0,0,0,.6); }
   .led-gold { background: radial-gradient(circle at 35% 30%, #fff, #d39f10 35%, #ae9142); box-shadow: 0 0 8px #d39f10; }
   .led-red { background: radial-gradient(circle at 35% 30%, #fff, #ff8a9b 35%, #c8102e); box-shadow: 0 0 8px #c8102e; }
+  /* a sub-mode that just ended: its LED fades out, so short modes (GPS point, momentum dump) are seen at high speed */
+  @keyframes led-afterglow { from { opacity: 1; } to { opacity: 0; } }
+  .lamp[data-recent="true"] .led-afterglow { animation: led-afterglow var(--afterglow, 1.6s) ease-out forwards; }
+  .led-stack { position: relative; display: inline-flex; flex: none; }
+  .led-stack .led-afterglow { position: absolute; inset: 0; }
+  @media (prefers-reduced-motion: reduce) { .lamp[data-recent="true"] .led-afterglow { animation: none; opacity: 0; } }
+  /* color key for the replay bar's mode timeline */
+  .mode-swatch { width: 4px; align-self: stretch; margin: 7px 0; border-radius: 2px; flex: none; background: var(--swatch); }
 
   /* ---------- screen: the one dark surface in both themes ---------- */
   .screen {
@@ -282,6 +295,30 @@
   .view-switch .seg { padding: 4px; }
   .view-switch .seg-thumb { top: 4px; bottom: 4px; }
   .view-switch .seg-item { min-height: 30px; padding: 0 13px; font-size: .76rem; }
+  .view-switch { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+
+  /* ---------- flight readouts under the camera selector: LVLH attitude, heading, speeds ---------- */
+  .flight {
+    width: 212px; border-radius: 14px; padding: 6px 10px 7px; color: var(--screen-fg); font-size: .7rem; line-height: 1.2;
+    background: color-mix(in srgb, var(--screen) 70%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--screen-fg) 16%, transparent);
+  }
+  .flight summary {
+    cursor: pointer; user-select: none; font-family: var(--font-head); font-weight: 700; font-size: .74rem;
+    letter-spacing: .14em; text-transform: uppercase;
+  }
+  .flight:not([open]) { width: auto; }
+  .flight-attitude { margin-top: 5px; cursor: help; }
+  .flight-caption {
+    display: block; font-family: var(--font-head); font-weight: 700; font-size: .66rem; letter-spacing: .14em; text-transform: uppercase;
+    color: color-mix(in srgb, var(--screen-fg) 70%, transparent);
+  }
+  .flight-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px 6px; margin: 3px 0 0; }
+  .flight-attitude + .flight-grid { margin-top: 6px; padding-top: 5px; border-top: 1px solid color-mix(in srgb, var(--screen-fg) 14%, transparent); }
+  .flight-grid div { min-width: 0; }
+  .flight-grid dt { font-size: .6rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: color-mix(in srgb, var(--screen-fg) 65%, transparent); }
+  .flight-grid dd { margin: 0; font-family: var(--font-mono-stack); font-size: .74rem; font-weight: 600; color: var(--screen-accent); white-space: nowrap; }
+  .flight-grid small { font-size: .58rem; font-weight: 600; color: color-mix(in srgb, var(--screen-fg) 65%, transparent); }
 
   /* ---------- sun cue over the orbit view ----------
      Placed by the scene each frame (see src/components/orbit/sun-cue.ts): the
@@ -359,6 +396,8 @@
     background: color-mix(in srgb, var(--gauge-fill) 30%, transparent);
   }
   .replay[data-mode="replay"] .replay-fill { background: color-mix(in srgb, var(--gold-b) 55%, transparent); }
+  /* mode timeline: the buffer colored by the mode it was in (drawn on a canvas over the fill) */
+  .replay-modes { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   .replay-thumb {
     position: absolute; top: 50%; width: var(--knob); height: var(--knob); margin-top: calc(var(--knob) / -2); border-radius: 50%; pointer-events: none;
     left: calc((100% - var(--knob)) * var(--f, 1));
@@ -400,16 +439,16 @@
     box-shadow: inset 0 6px 10px var(--press-in), inset 0 1px 2px var(--press-in), 0 1px 0 var(--well-lip);
   }
   .lamp-safe { margin-top: -4px; }
-  /* sub-modes sit in a recessed tray hung under OPERATIONAL (the last link of the chain) */
-  .submodes {
-    position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; list-style: none; margin: 14px 0 0; padding: 10px;
-    border-radius: 16px; background: var(--well);
-    box-shadow: inset 0 3px 7px var(--well-in), inset 0 -1px 0 var(--well-lip), 0 1px 0 var(--well-lip);
-  }
-  .submodes::before {
-    content: ""; position: absolute; top: -8px; right: 11%; width: 2px; height: 8px; background: var(--fg-muted); opacity: .45; border-radius: 1px;
-  }
+  /* sub-modes: a plain grid of lamps under the mode chain */
+  .submodes { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; list-style: none; margin: 14px 0 0; padding: 0; }
   .submodes .lamp { justify-content: flex-start; min-width: 0; }
+  .lamp-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  /* percent of an orbit since the sub-mode was last active: a small LCD at the lamp's right end (no extra height) */
+  .submodes .lamp:has(.lamp-since) { padding-right: 5px; }
+  .lamp-since {
+    margin-left: auto; flex: none; min-width: 46px; padding: 3px 7px; border-radius: 8px; text-align: right;
+    font-size: .68rem; font-weight: 600; line-height: 1.25; pointer-events: auto; cursor: help;
+  }
   .why-row { display: flex; align-items: center; gap: 10px; margin-top: 12px; min-height: 27px; }
   .why { margin: 0; flex: 1; min-width: 0; font-size: .82rem; color: var(--fg-muted); overflow-wrap: anywhere; }
   .why span { font-weight: 700; color: var(--fg); }
@@ -447,6 +486,20 @@
 
 @media (max-width: 1100px) {
   .console { grid-template-columns: minmax(0, 1fr) 320px; gap: 22px; }
+  .submodes .lamp:has(.lamp-since) { gap: 5px; padding-left: 8px; padding-right: 4px; font-size: .68rem; }
+  .lamp-since { min-width: 0; padding: 3px 4px; font-size: .64rem; }
+}
+/* Laptop-height screens (e.g. 1440 x 900): tighter vertical rhythm and a view
+   capped to the window, so the whole console fits without scrolling. */
+@media (min-width: 901px) and (max-height: 960px) {
+  .wrap { padding-block: 14px 20px; gap: 14px; }
+  .stack { gap: 14px; }
+  .engraved { margin-bottom: 8px; }
+  .mode-light { min-height: 52px; }
+  .submodes { margin-top: 10px; }
+  .why-row { margin-top: 8px; }
+  .graph-readouts { margin-bottom: 6px; }
+  .screen { max-height: min(calc(76vh - 40px), calc(100vh - 290px)); }
 }
 @media (max-width: 900px) {
   .console { grid-template-columns: minmax(0, 1fr); }
@@ -460,6 +513,8 @@
   .screen { aspect-ratio: 1 / 1; border-radius: 18px; }
   .legend { left: 8px; top: 8px; max-width: calc(100% - 150px); }
   .legend:not([open]) { padding: 4px 9px; }
+  .flight { width: 176px; padding: 5px 8px 6px; }
+  .flight-grid dd { font-size: .66rem; }
   .glyph { width: 118px; left: 10px; bottom: 10px; padding: 4px 4px 6px; border-radius: 12px; }
   .glyph figcaption span { font-size: .62rem; letter-spacing: .1em; }
   .glyph figcaption b { font-size: .66rem; }

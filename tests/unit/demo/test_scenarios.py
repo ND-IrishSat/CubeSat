@@ -67,9 +67,11 @@ def test_operational_starts_on_the_sun_and_cycles_by_itself(operational):
     assert blocks(frames)[:6] == ["MOMENTUM DUMP", "SUN POINT", "GPS POINT", "SUN POINT", "GROUND POINT", "SUN POINT"]
     assert not loop.executive.fault_log
     assert frames[0].gps_fix_age_s > 3600.0 and not frames[0].gps_locked
-    gps = [f for f in frames if f.submode is SubMode.GPS_POINT]
-    after = next(f for f in frames if f.t > gps[-1].t)
-    assert after.mode_reason == "GPS fix taken" and after.gps_fix_age_s < 1.0
+    # The receiver starts cold (minutes to a first fix), so the pass interrupts
+    # the first GPS attempt; that is not counted as a failed attempt.
+    first_gps = next(i for i, f in enumerate(frames) if f.submode is SubMode.GPS_POINT)
+    after = next(f for f in frames[first_gps:] if f.submode is not SubMode.GPS_POINT)
+    assert after.mode_reason in ("GPS fix taken", "pausing GPS for the pass")
     limit = loop.config.spacecraft.wheels[0].max_speed
     assert max(np.max(np.abs(f.wheel_speeds)) for f in frames) < 0.8 * limit
 
@@ -96,3 +98,28 @@ def test_dipole_to_volts_keeps_direction_and_respects_limits():
 def test_unknown_preset_is_rejected():
     with pytest.raises(ValueError):
         DemoLoop(preset="tour")
+
+
+def test_mode_share_covers_the_rolling_window():
+    loop = DemoLoop(preset="operational")
+    loop.dt = 0.5
+    for _ in range(400):  # 200 s
+        loop.step()
+    share, span = loop.mode_share(3600.0)
+    assert span == pytest.approx(200.0)  # less than a window run: shares of the time so far
+    assert sum(share.values()) == pytest.approx(1.0)
+    # A 50 s window holds only the latest runs.
+    recent, span = loop.mode_share(50.0)
+    assert span == pytest.approx(50.0) and sum(recent.values()) == pytest.approx(1.0)
+    loop.reset()
+    assert loop.mode_share(3600.0) == ({}, 0.0)
+
+
+def test_step_then_frame_matches_tick():
+    a, b = DemoLoop(preset="operational"), DemoLoop(preset="operational")
+    for _ in range(30):
+        fa = a.tick()
+        b.step()
+    fb = b.frame()
+    assert fa.t == fb.t and (fa.q_true == fb.q_true).all() and fa.mode is fb.mode
+    assert b.frame() is fb  # built once per step

@@ -97,6 +97,7 @@ class DemoPhysics:
         tau_wheels: npt.NDArray[np.float64],
         tau_ext: Vec3,
     ) -> tuple[Quat, Vec3, npt.NDArray[np.float64]]:
+        """The model's right-hand side (reference form; ``step`` uses a plain-float copy)."""
         wheel_speeds_dot = -tau_wheels / self.wheel_inertia
         h_total = self.inertia @ omega + self.wheel_matrix @ (self.wheel_inertia * wheel_speeds)
         omega_dot = self.inertia_inv @ (self.wheel_matrix @ tau_wheels + tau_ext - cross(omega, h_total))
@@ -123,17 +124,63 @@ class DemoPhysics:
         at_min = self.wheel_speeds <= -self.wheel_max_speed
         tau[(at_max & (tau < 0.0)) | (at_min & (tau > 0.0))] = 0.0
 
-        q, w, s = self.q, self.omega_body, self.wheel_speeds
-        k1 = self._derivatives(q, w, s, tau, ext)
-        k2 = self._derivatives(q + 0.5 * dt * k1[0], w + 0.5 * dt * k1[1], s + 0.5 * dt * k1[2], tau, ext)
-        k3 = self._derivatives(q + 0.5 * dt * k2[0], w + 0.5 * dt * k2[1], s + 0.5 * dt * k2[2], tau, ext)
-        k4 = self._derivatives(q + dt * k3[0], w + dt * k3[1], s + dt * k3[2], tau, ext)
+        # RK4 in plain floats: same equations as _derivatives, but numpy's
+        # per-call cost on 3- and 4-element arrays dominated the whole tick.
+        I = self.inertia.tolist()
+        Ii = self.inertia_inv.tolist()
+        W = self.wheel_matrix.tolist()
+        jw = self.wheel_inertia
+        n = len(W[0])
+        tau_l = tau.tolist()
+        ex, ey, ez = ext.tolist()
+        # Wheel torque on the body plus the external torque: constant over the step.
+        bx = sum(W[0][k] * tau_l[k] for k in range(n)) + ex
+        by = sum(W[1][k] * tau_l[k] for k in range(n)) + ey
+        bz = sum(W[2][k] * tau_l[k] for k in range(n)) + ez
+        s_dot = [-t / jw for t in tau_l]
 
-        self.q = unit(q + dt / 6.0 * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]))
-        self.omega_body = w + dt / 6.0 * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1])
-        self.wheel_speeds = np.clip(
-            s + dt / 6.0 * (k1[2] + 2 * k2[2] + 2 * k3[2] + k4[2]),
-            -self.wheel_max_speed,
-            self.wheel_max_speed,
-        )
+        def deriv(q, w, s):
+            wx, wy, wz = w
+            hw = [jw * v for v in s]
+            hx = I[0][0] * wx + I[0][1] * wy + I[0][2] * wz + sum(W[0][k] * hw[k] for k in range(n))
+            hy = I[1][0] * wx + I[1][1] * wy + I[1][2] * wz + sum(W[1][k] * hw[k] for k in range(n))
+            hz = I[2][0] * wx + I[2][1] * wy + I[2][2] * wz + sum(W[2][k] * hw[k] for k in range(n))
+            rx = bx - (wy * hz - wz * hy)
+            ry = by - (wz * hx - wx * hz)
+            rz = bz - (wx * hy - wy * hx)
+            w_dot = [
+                Ii[0][0] * rx + Ii[0][1] * ry + Ii[0][2] * rz,
+                Ii[1][0] * rx + Ii[1][1] * ry + Ii[1][2] * rz,
+                Ii[2][0] * rx + Ii[2][1] * ry + Ii[2][2] * rz,
+            ]
+            qw, qx, qy, qz = q
+            # -1/2 [0, w] * q
+            q_dot = [
+                -0.5 * (-wx * qx - wy * qy - wz * qz),
+                -0.5 * (wx * qw + wy * qz - wz * qy),
+                -0.5 * (-wx * qz + wy * qw + wz * qx),
+                -0.5 * (wx * qy - wy * qx + wz * qw),
+            ]
+            return q_dot, w_dot
+
+        def ahead(a, d, h):
+            return [x + h * y for x, y in zip(a, d)]
+
+        q0, w0, s0 = self.q.tolist(), self.omega_body.tolist(), self.wheel_speeds.tolist()
+        h = 0.5 * dt
+        k1q, k1w = deriv(q0, w0, s0)
+        k2q, k2w = deriv(ahead(q0, k1q, h), ahead(w0, k1w, h), ahead(s0, s_dot, h))
+        k3q, k3w = deriv(ahead(q0, k2q, h), ahead(w0, k2w, h), ahead(s0, s_dot, h))
+        k4q, k4w = deriv(ahead(q0, k3q, dt), ahead(w0, k3w, dt), ahead(s0, s_dot, dt))
+
+        c = dt / 6.0
+        q_new = [q0[i] + c * (k1q[i] + 2 * k2q[i] + 2 * k3q[i] + k4q[i]) for i in range(4)]
+        w_new = [w0[i] + c * (k1w[i] + 2 * k2w[i] + 2 * k3w[i] + k4w[i]) for i in range(3)]
+        # The wheel rates are constant over the step (torque held), so RK4 is exact: s + dt * s_dot.
+        lim = self.wheel_max_speed
+        s_new = [min(lim, max(-lim, s0[i] + c * 6.0 * s_dot[i])) for i in range(n)]
+
+        self.q = unit(q_new)
+        self.omega_body = np.array(w_new)
+        self.wheel_speeds = np.array(s_new)
         self.t += dt

@@ -35,6 +35,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Optional
 
+import math
+
 import numpy as np
 
 from cloversat.datatypes.vector_types import Quat, Vec3
@@ -43,7 +45,7 @@ from cloversat.estimation.sun_model import sun_direction_eci
 from cloversat.geometry.frames import gmst, utc_to_jd
 from cloversat.geometry.geometry_constants import J2
 from cloversat.geometry.quaternion import multiply, unit
-from cloversat.geometry.vector_math import cross
+from cloversat.geometry.vector_math import cross, dot3, norm3
 
 DIPOLE_B0: float = 3.12e-5
 """Equatorial surface field of the dipole [T]."""
@@ -138,6 +140,7 @@ class DemoInputs:
         self._grid_dt = 10.0
         self._grid: list[np.ndarray] = []
         self._recent: dict[float, np.ndarray] = {}  # the same few times are asked for every tick
+        self._sun_at: tuple[Optional[float], Optional[np.ndarray]] = (None, None)  # sun_eci for the last time asked
         if self.real_world:
             r0, v0 = self._circular(0.0)
             self._grid.append(np.concatenate((r0, v0)))
@@ -202,7 +205,10 @@ class DemoInputs:
     def sun_eci(self, t: Optional[float] = None) -> Vec3:
         """Unit sun direction, ECI: the real sun at ``t`` in real-world mode, else fixed."""
         if self.real_world and t is not None:
-            return sun_direction_eci(self.scenario.epoch_utc + t)
+            # Asked several times per tick for the same t; the formula is all trig.
+            if self._sun_at[0] != t:
+                self._sun_at = (t, sun_direction_eci(self.scenario.epoch_utc + t))
+            return self._sun_at[1].copy()
         return self._sun_fixed / np.linalg.norm(self._sun_fixed)
 
     def in_eclipse(self, t: float, r_eci: Vec3) -> bool:
@@ -211,8 +217,8 @@ class DemoInputs:
             return False
         sun = self.sun_eci(t)
         r = np.asarray(r_eci, dtype=np.float64)
-        along = float(np.dot(r, sun))
-        return along < 0.0 and float(np.linalg.norm(r - along * sun)) < R_EARTH
+        along = dot3(r, sun)
+        return along < 0.0 and norm3(r - along * sun) < R_EARTH
 
     # ---- Ground station ----
 
@@ -229,16 +235,16 @@ class DemoInputs:
         """Line of sight to the station from a satellite state, plus visibility."""
         r_st, v_st = self.station_eci(t)
         los = r_st - np.asarray(r_sat_eci, dtype=np.float64)
-        dist = np.linalg.norm(los)
+        dist = norm3(los)
         direction = los / dist
 
         # Rate of the unit line of sight: omega = d x d_dot.
         los_dot = v_st - np.asarray(v_sat_eci, dtype=np.float64)
-        d_dot = (los_dot - direction * np.dot(direction, los_dot)) / dist
+        d_dot = (los_dot - direction * dot3(direction, los_dot)) / dist
         rate = cross(direction, d_dot)
 
-        up = r_st / np.linalg.norm(r_st)
-        elevation = float(np.arcsin(np.clip(np.dot(up, -direction), -1.0, 1.0)))
+        # sin(elevation) = up . (-direction), up = r_st / |r_st|
+        elevation = math.asin(min(1.0, max(-1.0, -dot3(r_st, direction) / norm3(r_st))))
         return StationView(
             direction_eci=direction,
             rate_eci=rate,
@@ -251,12 +257,13 @@ class DemoInputs:
     def mag_field_eci(self, t: float, r_eci: Vec3) -> Vec3:
         """True geomagnetic field [T] at ``r_eci``: tilted dipole fixed to the Earth."""
         angle = self.earth_angle(t)
-        c, s = np.cos(angle), np.sin(angle)
-        moment = np.array([c * _MOMENT_ECEF[0] - s * _MOMENT_ECEF[1], s * _MOMENT_ECEF[0] + c * _MOMENT_ECEF[1], _MOMENT_ECEF[2]])
+        c, s = math.cos(angle), math.sin(angle)
+        mx, my, mz = (float(m) for m in _MOMENT_ECEF)
+        moment = np.array([c * mx - s * my, s * mx + c * my, mz])
         r = np.asarray(r_eci, dtype=np.float64)
-        distance = float(np.linalg.norm(r))
+        distance = norm3(r)
         r_hat = r / distance
-        return DIPOLE_B0 * (R_EARTH / distance) ** 3 * (3.0 * float(moment @ r_hat) * r_hat - moment)
+        return DIPOLE_B0 * (R_EARTH / distance) ** 3 * (3.0 * dot3(moment, r_hat) * r_hat - moment)
 
     def noisy_mag(self, b_true_body: Vec3) -> Vec3:
         """True field in body plus Gaussian white noise [T]."""
@@ -277,23 +284,37 @@ class DemoInputs:
         return np.asarray(omega_true_body, dtype=np.float64) + noise
 
 
+_J2_FACTOR = 1.5 * J2 * MU_EARTH * R_EARTH**2
+
+
+def _gravity_j2_floats(x: float, y: float, z: float) -> tuple[float, float, float]:
+    r2 = x * x + y * y + z * z
+    rn = math.sqrt(r2)
+    factor = _J2_FACTOR / rn**5
+    z2 = 5.0 * z * z / r2
+    k = -MU_EARTH / (r2 * rn)
+    return k * x + factor * x * (z2 - 1.0), k * y + factor * y * (z2 - 1.0), k * z + factor * z * (z2 - 3.0)
+
+
 def _gravity_j2(r: np.ndarray) -> np.ndarray:
     """Gravitational acceleration with J2 [m/s^2]."""
-    x, y, z = r
-    r2 = x * x + y * y + z * z
-    rn = np.sqrt(r2)
-    factor = 1.5 * J2 * MU_EARTH * R_EARTH**2 / rn**5
-    z2 = 5.0 * z * z / r2
-    return -MU_EARTH / (r2 * rn) * r + factor * np.array([x * (z2 - 1.0), y * (z2 - 1.0), z * (z2 - 3.0)])
+    x, y, z = (float(c) for c in r)
+    return np.array(_gravity_j2_floats(x, y, z))
 
 
 def _rk4_j2(state: np.ndarray, dt: float) -> np.ndarray:
-    """One RK4 step of [r, v] under gravity + J2."""
-    def f(x: np.ndarray) -> np.ndarray:
-        return np.concatenate((x[3:], _gravity_j2(x[:3])))
+    """One RK4 step of [r, v] under gravity + J2 (plain floats: it runs every tick)."""
+    x, y, z, vx, vy, vz = (float(c) for c in state)
 
-    k1 = f(state)
-    k2 = f(state + 0.5 * dt * k1)
-    k3 = f(state + 0.5 * dt * k2)
-    k4 = f(state + dt * k3)
-    return state + dt / 6.0 * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
+    def f(px, py, pz, qx, qy, qz):
+        ax, ay, az = _gravity_j2_floats(px, py, pz)
+        return qx, qy, qz, ax, ay, az
+
+    h = 0.5 * dt
+    k1 = f(x, y, z, vx, vy, vz)
+    k2 = f(x + h * k1[0], y + h * k1[1], z + h * k1[2], vx + h * k1[3], vy + h * k1[4], vz + h * k1[5])
+    k3 = f(x + h * k2[0], y + h * k2[1], z + h * k2[2], vx + h * k2[3], vy + h * k2[4], vz + h * k2[5])
+    k4 = f(x + dt * k3[0], y + dt * k3[1], z + dt * k3[2], vx + dt * k3[3], vy + dt * k3[4], vz + dt * k3[5])
+    w = dt / 6.0
+    start = (x, y, z, vx, vy, vz)
+    return np.array([start[i] + w * (k1[i] + 2.0 * k2[i] + 2.0 * k3[i] + k4[i]) for i in range(6)])

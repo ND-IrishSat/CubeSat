@@ -40,6 +40,8 @@ The window needs (demo-only, not in requirements.txt):
 from __future__ import annotations
 
 import argparse
+from collections import deque
+import math
 from datetime import datetime, timezone
 import warnings
 from dataclasses import dataclass, field
@@ -61,7 +63,7 @@ from cloversat.datatypes.vector_types import Quat, Vec3
 from cloversat.estimation.antenna_model import in_beam
 from cloversat.estimation.sun_conditioning import condition_sun
 from cloversat.geometry.quaternion import error_quaternion, rotate_vector, unit
-from cloversat.geometry.vector_math import cross
+from cloversat.geometry.vector_math import cross, dot3, norm3
 
 from cloversat.config import demo_profile
 from cloversat.config.executive_params import ExecutiveParams
@@ -156,7 +158,14 @@ STORED_WHEEL_RPM = (340.0, -300.0, 320.0)
 DEMO_EPOCH_UTC = datetime(2026, 11, 30, 15, 0, tzinfo=timezone.utc).timestamp()
 """Sim time 0 in the real-world presets (a fixed date, so runs repeat)."""
 
-GPS_REFIX_PERIOD_S = 3600.0
+GPS_REFIX_PERIOD_S = 2700.0
+"""Fix age [s] that starts GPS point: every 45 minutes."""
+GPS_ACQUIRE_TIMEOUT_S = 600.0
+"""A GPS point attempt gives up after this [s] (a warm start fits; a cold one may not)."""
+GPS_RETRY_WAIT_S = 300.0
+"""Wait [s] after a failed attempt before the one retry."""
+GPS_RETRY_TIMEOUT_S = 1200.0
+"""The retry's longer limit [s]; if it fails too, GPS point waits a full refix period."""
 """Fix age that sends OPERATIONAL to GPS point [s] (placeholder)."""
 
 PRESETS: dict[str, Preset] = {
@@ -286,12 +295,16 @@ def dipole_to_volts(dipole_body: Vec3, torquers) -> np.ndarray:
     return volts / over if over > 1.0 else volts
 
 
+MODE_HISTORY_S = 7200.0
+"""Sim seconds of mode history kept for ``mode_share`` (more than one orbit)."""
+
+
 def _angle(a: Vec3, b: Vec3) -> float:
-    return float(np.arccos(np.clip(np.dot(a, b), -1.0, 1.0)))
+    return math.acos(min(1.0, max(-1.0, dot3(a, b))))
 
 
 def _quat_angle(q_a: Quat, q_b: Quat) -> float:
-    return 2.0 * float(np.arccos(np.clip(abs(error_quaternion(q_a, q_b)[0]), 0.0, 1.0)))
+    return 2.0 * math.acos(min(1.0, abs(float(error_quaternion(q_a, q_b)[0]))))
 
 
 class DemoLoop:
@@ -360,7 +373,11 @@ class DemoLoop:
             device.init()
         self.controller = Controller(self.config.control, sc)
         self._build_executive()
-        self.last_frame: Optional[Frame] = None
+        self._frame: Optional[Frame] = None  # display frame for the last step, built when asked for
+        self._step_out: Optional[tuple] = None
+        # Recent mode history for "share of the last orbit": [key, start, end] runs,
+        # key the sub-mode while OPERATIONAL, else the mode. Pruned to one orbit.
+        self.mode_runs: deque[list] = deque()
 
     def _build_executive(self) -> None:
         """The real executive: StateManager over the flight mode handlers."""
@@ -376,6 +393,9 @@ class DemoLoop:
                 dump_h_start=control.dump_h_start,
                 dump_h_stop=control.dump_h_stop,
                 gps_refix_period_s=preset.gps_refix_period_s,
+                gps_acquire_timeout_s=GPS_ACQUIRE_TIMEOUT_S,
+                gps_retry_wait_s=GPS_RETRY_WAIT_S,
+                gps_retry_timeout_s=GPS_RETRY_TIMEOUT_S,
             ),
             station_visible=self._ground_point_wanted,
             gps_fix_age=lambda t: t - self.last_fix_t,
@@ -558,6 +578,40 @@ class DemoLoop:
 
     def tick(self) -> Frame:
         """Run one control tick and one physics step of ``self.dt`` (``DT_S`` unless changed)."""
+        self.step()
+        return self.frame()
+
+    @property
+    def last_frame(self) -> Optional[Frame]:
+        """Display frame for the latest step, or None before the first."""
+        return None if self._step_out is None else self.frame()
+
+    def mode_share(self, window_s: float) -> tuple[dict[str, float], float]:
+        """Fraction of the last ``window_s`` sim seconds spent in each mode.
+
+        Keys are sub-mode names while OPERATIONAL (e.g. "GPS_POINT"), else mode
+        names. Before a full window has run, the fractions are of the time
+        run so far. Returns the fractions and the seconds they cover.
+        """
+        t = self.physics.t
+        start = max(self.t_start, t - window_s)
+        span = t - start
+        out: dict[str, float] = {}
+        if span <= 0.0:
+            return out, 0.0
+        for key, a, b in self.mode_runs:
+            overlap = min(b, t) - max(a, start)
+            if overlap > 0.0:
+                out[key] = out.get(key, 0.0) + overlap / span
+        return out, span
+
+    def step(self) -> None:
+        """One control tick and one physics step, without the display frame.
+
+        The frame's truth-side geometry only feeds the display, so a caller
+        that shows a fraction of the ticks (the server at high speed) builds
+        it with ``frame()`` only when needed.
+        """
         dt = self.dt
         sc = self.config.spacecraft
         estimate, s_body_measured, b_body_measured = self._estimate()
@@ -577,6 +631,26 @@ class DemoLoop:
         self.torquers.step(t0 + dt, dt)
         dipole = self.torquers.dipole_body()
         self.physics.step(wheel_torques, dt, tau_ext_body=cross(dipole, b_true_body))
+        key = command.submode.name if (command.mode is Mode.OPERATIONAL and command.submode is not None) else command.mode.name
+        runs, t_end = self.mode_runs, self.physics.t
+        if runs and runs[-1][0] == key:
+            runs[-1][2] = t_end
+        else:
+            runs.append([key, t_end - dt, t_end])
+        # Keep a little over one orbit (the longest window asked for).
+        while len(runs) > 1 and runs[0][2] < t_end - MODE_HISTORY_S:
+            runs.popleft()
+        self._step_out = (command, wheel_torques, b_true_body, dipole, np.array(self.torquers.currents, dtype=np.float64))
+        self._frame = None
+
+    def frame(self) -> Frame:
+        """Display frame for the latest step (built once, on first request)."""
+        if self._frame is not None:
+            return self._frame
+        if self._step_out is None:
+            raise RuntimeError("no step has run yet")
+        command, wheel_torques, b_true_body, dipole, currents = self._step_out
+        sc = self.config.spacecraft
 
         # Truth-side numbers for the display (flight code never sees these).
         q_true = self.physics.q
@@ -584,10 +658,10 @@ class DemoLoop:
         view_true = self.inputs.station_view(r_true, v_true, self.physics.t)
         sun_body = rotate_vector(q_true, self.inputs.sun_eci(self.physics.t))
         station_body = rotate_vector(q_true, view_true.direction_eci)
-        zenith_body = rotate_vector(q_true, r_true / np.linalg.norm(r_true))
+        zenith_body = rotate_vector(q_true, r_true / norm3(r_true))
         q_target = command.target.q_target if command.target is not None else q_true
 
-        self.last_frame = Frame(
+        self._frame = Frame(
             t=self.physics.t,
             submode=command.submode,
             q_true=q_true.copy(),
@@ -603,18 +677,18 @@ class DemoLoop:
             patch_station_angle_rad=_angle(sc.comm_patch_normal_body, station_body),
             mode=command.mode,
             mode_reason=self.mode_reason,
-            rate_rad_s=float(np.linalg.norm(self.physics.omega_body)),
+            rate_rad_s=norm3(self.physics.omega_body),
             b_body=b_true_body,
             dipole=dipole,
-            torquer_currents=self.torquers.currents,
-            h_wheels=float(np.linalg.norm(self.physics.wheel_momentum_body())),
+            torquer_currents=currents,
+            h_wheels=norm3(self.physics.wheel_momentum_body()),
             gps_fix_age_s=self.physics.t - self.last_fix_t,
             patch_zenith_angle_rad=_angle(sc.gps_patch_normal_body, zenith_body),
             gps_locked=bool(getattr(self.gps, "locked", True)),
             eclipse=self.inputs.in_eclipse(self.physics.t, r_true),
             downlink=self._downlink(view_true),
         )
-        return self.last_frame
+        return self._frame
 
     def warp(self, default: float) -> float:
         """Speed-up to show; presets no longer set their own, so ``default``."""
@@ -639,13 +713,12 @@ class DemoLoop:
     def advance(self, sim_seconds: float) -> Frame:
         """Run enough ticks to cover ``sim_seconds``; restart at the end of the segment."""
         steps = max(1, int(round(sim_seconds / self.dt)))
-        frame = self.last_frame
         for _ in range(steps):
             if self.physics.t >= self.t_end or self._stable_hold_over():
                 self.seed += 1  # a new launch each time it loops
                 self.reset()
-            frame = self.tick()
-        return frame
+            self.step()
+        return self.frame()
 
 
 def run_headless(duration_s: float, print_every_s: float = 25.0, preset: str = "pass") -> None:

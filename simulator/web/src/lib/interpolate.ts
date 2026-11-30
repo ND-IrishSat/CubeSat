@@ -4,20 +4,34 @@
 //
 //   - position: cubic Hermite through both states (r and v), velocity its derivative;
 //   - attitude and desired attitude: slerp along the shorter path;
-//   - Earth angle and longitude: along the shorter way around;
+//   - Earth angle, longitude, heading, and LVLH roll and yaw: along the shorter way around;
 //   - sun and station directions: normalized lerp;
-//   - readouts (wheel rpm, errors, rates, angles): linear.
+//   - readouts (wheel rpm, errors, rates, angles, share of the last orbit in
+//     each mode): linear (a mode missing from a share counts as 0).
 //
 // Discrete values (mode, submode, reason, flags, labels) come from the earlier
 // frame, so they switch when the playhead reaches the later one.
 
-import type { Quat, SimFrame, Vec3 } from "./api";
+import type { OrbitSharePct, Quat, SimFrame, Vec3 } from "./api";
 
 const lerp = (a: number, b: number, u: number) => a + (b - a) * u;
 
 /** Linear blend when both are numbers; otherwise the earlier value. */
 function lerpMaybe<T extends number | null | undefined>(a: T, b: T, u: number): T {
   return typeof a === "number" && typeof b === "number" ? (lerp(a, b, u) as T) : a;
+}
+
+/** An angle in degrees brought into [-180, 180). */
+const wrap180 = (deg: number) => ((((deg + 180) % 360) + 360) % 360) - 180;
+/** An angle in degrees brought into [0, 360). */
+const wrap360 = (deg: number) => ((deg % 360) + 360) % 360;
+
+/** Share of the last orbit per mode: linear, a mode missing on one side counting as 0. */
+function lerpShare(a: OrbitSharePct | undefined, b: OrbitSharePct | undefined, u: number): OrbitSharePct | undefined {
+  if (!a || !b) return a;
+  const out: OrbitSharePct = {};
+  for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) out[key] = lerp(a[key] ?? 0, b[key] ?? 0, u);
+  return out;
 }
 
 /** Shorter-way blend of two angles (any period). */
@@ -135,5 +149,18 @@ export function interpolateFrame(a: SimFrame, b: SimFrame, t: number): SimFrame 
       typeof a.gps_fix_age_s === "number" && typeof b.gps_fix_age_s === "number" && b.gps_fix_age_s >= a.gps_fix_age_s
         ? lerp(a.gps_fix_age_s, b.gps_fix_age_s, u)
         : a.gps_fix_age_s,
+    orbit_share_pct: lerpShare(a.orbit_share_pct, b.orbit_share_pct, u),
+    attitude_lvlh_deg:
+      a.attitude_lvlh_deg && b.attitude_lvlh_deg
+        ? {
+            roll: wrap180(lerpAngle(a.attitude_lvlh_deg.roll, b.attitude_lvlh_deg.roll, u, 360)),
+            pitch: lerp(a.attitude_lvlh_deg.pitch, b.attitude_lvlh_deg.pitch, u),
+            yaw: wrap180(lerpAngle(a.attitude_lvlh_deg.yaw, b.attitude_lvlh_deg.yaw, u, 360)),
+          }
+        : a.attitude_lvlh_deg,
+    heading_deg:
+      typeof a.heading_deg === "number" && typeof b.heading_deg === "number" ? wrap360(lerpAngle(a.heading_deg, b.heading_deg, u, 360)) : a.heading_deg,
+    speed_km_s: lerpMaybe(a.speed_km_s, b.speed_km_s, u),
+    ground_speed_km_s: lerpMaybe(a.ground_speed_km_s, b.ground_speed_km_s, u),
   };
 }

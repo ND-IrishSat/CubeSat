@@ -1,10 +1,10 @@
 import { type CSSProperties, useState } from "react";
 import { Lcd } from "@/components/ui/lcd";
 import { Pill } from "@/components/ui/pill";
-import type { SimConfig, SimFrame } from "@/lib/api";
+import type { SimConfig } from "@/lib/api";
 import { axisNumber, drawTimeGrid, type Plot, Series, snap, spanLabel, strokeSeries, TimeWindow, useGraphCanvas } from "@/lib/graph";
 import { DASH, fmt } from "@/lib/format";
-import { playback } from "@/lib/playback";
+import { playback, shallowEqual, useConsoleSelect } from "@/lib/playback";
 import { saturatedWheels } from "@/lib/status";
 
 /** Canvas layout, CSS px. */
@@ -54,7 +54,7 @@ class RpmRange {
  * zero line and the ±limit lines (when in range), and the current speeds on
  * LCDs in the trace colors.
  */
-export function WheelGraph({ config, frame }: { config: SimConfig | null; frame: SimFrame | null }) {
+export function WheelGraph({ config }: { config: SimConfig | null }) {
   const [s] = useState(() => ({ win: new TimeWindow(), range: new RpmRange(), series: [new Series(), new Series(), new Series()], shownWindow: 0 }));
   const limit = config?.spacecraft.wheel_max_rpm ?? 0;
 
@@ -130,13 +130,23 @@ export function WheelGraph({ config, frame }: { config: SimConfig | null; frame:
     for (let k = 0; k < count; k++) strokeSeries(g, p, s.series[k], yOf, g.color(TRACES[k]), 1.6);
   });
 
-  const count = frame?.wheel_rpm.length ?? 3;
-  const saturated = frame ? saturatedWheels(frame) : [];
-  const window = s.shownWindow ? spanLabel(s.shownWindow) : "";
-  const values = Array.from({ length: count }, (_, i) => frame?.wheel_rpm[i]);
-  const label = !frame
+  // The text on screen (whole rpm), so the panel re-renders only when a readout changes.
+  const { texts, saturated, window, hasFrame } = useConsoleSelect(({ frame }) => {
+    const count = frame?.wheel_rpm.length ?? 3;
+    return {
+      texts: Array.from({ length: count }, (_, i) => {
+        const v = frame?.wheel_rpm[i];
+        return v === undefined ? DASH : fmt(Math.round(v), 0);
+      }),
+      saturated: frame ? saturatedWheels(frame) : [],
+      window: s.shownWindow ? spanLabel(s.shownWindow) : "",
+      hasFrame: frame !== null,
+    };
+  }, shallowEqual);
+  const count = texts.length;
+  const label = !hasFrame
     ? "Reaction wheel speed graph: no data"
-    : `Reaction wheel speeds, rpm: ${values.map((v, i) => `W${i + 1} ${v === undefined ? "no data" : fmt(Math.round(v), 0)}`).join(", ")}; limit ±${limit} rpm${saturated.length ? `; saturated ${saturated.map((i) => `W${i + 1}`).join(", ")}` : ""}${window ? `; graph of the last ${window} of sim time` : ""}.`;
+    : `Reaction wheel speeds, rpm: ${texts.map((v, i) => `W${i + 1} ${v === DASH ? "no data" : v}`).join(", ")}; limit ±${limit} rpm${saturated.length ? `; saturated ${saturated.map((i) => `W${i + 1}`).join(", ")}` : ""}${window ? `; graph of the last ${window} of sim time` : ""}.`;
 
   return (
     <section className="panel">
@@ -147,9 +157,9 @@ export function WheelGraph({ config, frame }: { config: SimConfig | null; frame:
         </span>
       </div>
       <div className="graph-readouts" style={{ gridTemplateColumns: `repeat(${count}, minmax(0, 1fr))` }}>
-        {values.map((rpm, i) => (
+        {texts.map((text, i) => (
           <Lcd key={i} size="readout" label={`W${i + 1}${saturated.includes(i) ? " · sat" : ""}`} className="lcd-trace" style={{ "--trace": `var(${saturated.includes(i) ? "--danger" : (TRACES[i] ?? "--gauge-ink")})` } as CSSProperties}>
-            {rpm === undefined ? DASH : fmt(Math.round(rpm), 0)}
+            {text}
           </Lcd>
         ))}
       </div>

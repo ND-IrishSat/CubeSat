@@ -24,48 +24,80 @@ Porting notes:
 """
 from __future__ import annotations
 
+import math
+
 import numpy as np
 import numpy.typing as npt
 
 from cloversat.datatypes.vector_types import Quat, Vec3
 
+# Performance: these run tens of thousands of times a second in the simulator.
+# Plain Python floats are several times faster than numpy on 3- and 4-element
+# arrays (numpy pays a fixed cost per call and per scalar), and give the same
+# IEEE double results for the same operations.
 
-def multiply(q1: Quat, q2: Quat) -> Quat:
-    """Hamilton product ``q1 * q2``."""
-    w1, x1, y1, z1 = q1
-    w2, x2, y2, z2 = q2
 
-    return np.array([
+def _floats(a) -> list[float]:
+    return a.tolist() if isinstance(a, np.ndarray) else [float(x) for x in a]
+
+
+def _hamilton(w1: float, x1: float, y1: float, z1: float,
+              w2: float, x2: float, y2: float, z2: float) -> list[float]:
+    return [
         w1*w2 - x1*x2 - y1*y2 - z1*z2,
         w1*x2 + x1*w2 + y1*z2 - z1*y2,
         w1*y2 - x1*z2 + y1*w2 + z1*x2,
-        w1*z2 + x1*y2 - y1*x2 + z1*w2
-    ])
+        w1*z2 + x1*y2 - y1*x2 + z1*w2,
+    ]
+
+
+def multiply(q1: Quat, q2: Quat) -> Quat:
+    """Hamilton product ``q1 * q2``."""
+    w1, x1, y1, z1 = _floats(q1)
+    w2, x2, y2, z2 = _floats(q2)
+
+    return np.array(_hamilton(w1, x1, y1, z1, w2, x2, y2, z2))
 
 
 def conjugate(q: Quat) -> Quat:
     """Conjugate ``[w, -x, -y, -z]`` (inverse for unit quaternions)."""
-    w, x, y, z = q
+    w, x, y, z = _floats(q)
 
     return np.array([w, -x, -y, -z])
 
 
-def unit(q: Quat) -> Quat:
-    """Normalize: return ``q / |q|``. Raises ``ValueError`` on a zero-norm input."""
-    norm = np.linalg.norm(q)
+def _unit_floats(q) -> list[float]:
+    w, x, y, z = _floats(q)
+    norm = math.sqrt(w*w + x*x + y*y + z*z)
 
     if norm == 0:
         raise ValueError("Cannot normalize a zero quaternion")
 
-    return q / norm
+    return [w / norm, x / norm, y / norm, z / norm]
+
+
+def unit(q: Quat) -> Quat:
+    """Normalize: return ``q / |q|``. Raises ``ValueError`` on a zero-norm input.
+
+    Works on any length (it is also used on 3-vectors).
+    """
+    values = _floats(q)
+    norm = math.sqrt(sum(c * c for c in values))
+
+    if norm == 0:
+        raise ValueError("Cannot normalize a zero quaternion")
+
+    return np.array([c / norm for c in values])
 
 def rotate_vector(q: Quat, v: Vec3) -> Vec3:
     """Rotate ``v`` by ``q``: inertial-frame vector in, body-frame vector out."""
-    q = unit(q)
-    p = np.array([0.0, v[0], v[1], v[2]])
+    w, x, y, z = _unit_floats(q)
+    vx, vy, vz = _floats(v)
 
-    rotated = multiply(multiply(q, p), conjugate(q))
-    return rotated[1:]
+    # q * [0, v] * conj(q)
+    a = _hamilton(w, x, y, z, 0.0, vx, vy, vz)
+    rotated = _hamilton(a[0], a[1], a[2], a[3], w, -x, -y, -z)
+    return np.array(rotated[1:])
 
 def error_quaternion(q: Quat, q_target: Quat) -> Quat:
     """Rotation from ``q_target`` to ``q``, sign-flipped to the shortest path.
@@ -79,15 +111,15 @@ def error_quaternion(q: Quat, q_target: Quat) -> Quat:
     vector part. That makes ``-Kp * q_err[1:4]`` a restoring torque. See
     ``control/attitude_pd_law.py``.
     """
-    q = unit(q)
-    q_target = unit(q_target)
+    w1, x1, y1, z1 = _unit_floats(q)
+    w2, x2, y2, z2 = _unit_floats(q_target)
 
-    q_error = multiply(q, conjugate(q_target))
+    q_error = _hamilton(w1, x1, y1, z1, w2, -x2, -y2, -z2)
 
     if q_error[0] < 0:
-        q_error = -q_error
+        q_error = [-c for c in q_error]
 
-    return q_error
+    return np.array(q_error)
 
 def shortest_path(q: Quat) -> Quat:
     """Return ``q`` or ``-q`` so that ``w >= 0``."""

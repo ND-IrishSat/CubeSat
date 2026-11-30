@@ -1,5 +1,5 @@
 // Strip-chart plumbing shared by the instrument graphs: a canvas that redraws
-// on animation frames from the playback store (live or replay playhead),
+// from the playback store (live or replay playhead), about 20 times a second,
 // crisp on HiDPI, with theme colors read from the CSS tokens.
 //
 // Drawing is cheap: the buffer holds about a minute of frames (some 1,800);
@@ -23,8 +23,20 @@ export interface GraphContext {
 }
 
 /**
- * Canvas that calls `render` whenever the displayed frame, the size, or the
- * theme changes. With no frame (offline, connecting) the canvas is cleared.
+ * Redraw at most this often [ms] while the frame changes (about 20 a second).
+ * The traces move well under a pixel between redraws at any sim speed (the
+ * window always spans about a minute of wall time), so a higher rate only
+ * costs CPU. Size and theme changes redraw on the next animation frame.
+ */
+export const GRAPH_MIN_MS = 1000 / 20 - 2;
+/** Graphs created so far; every other one is offset half a period so they do not all draw on the same frame. */
+let graphCount = 0;
+
+/**
+ * Canvas that calls `render` when the displayed frame changes (at most every
+ * GRAPH_MIN_MS), and at once when the size or the theme changes. With no
+ * frame (offline, connecting) the canvas is cleared. Driven by the shared
+ * playback loop, not its own requestAnimationFrame.
  */
 export function useGraphCanvas(render: (g: GraphContext) => void) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -37,6 +49,11 @@ export function useGraphCanvas(render: (g: GraphContext) => void) {
     if (!canvas || !ctx) return;
     let dirty = true;
     let last: SimFrame | null | undefined;
+    let drawnAt = -Infinity;
+    let offset = (graphCount++ % 2) * (GRAPH_MIN_MS / 2);
+    // CSS size from the ResizeObserver, so drawing never forces a layout.
+    let w = canvas.clientWidth;
+    let h = canvas.clientHeight;
     let colors = new Map<string, string>();
     const color = (token: string) => {
       let value = colors.get(token);
@@ -50,19 +67,23 @@ export function useGraphCanvas(render: (g: GraphContext) => void) {
       colors = new Map();
       dirty = true;
     });
-    const resize = new ResizeObserver(() => (dirty = true));
+    const resize = new ResizeObserver(([entry]) => {
+      const box = entry.contentBoxSize?.[0];
+      w = box ? box.inlineSize : entry.contentRect.width;
+      h = box ? box.blockSize : entry.contentRect.height;
+      dirty = true;
+    });
     resize.observe(canvas);
 
-    let raf = 0;
-    const loop = (now: number) => {
-      raf = requestAnimationFrame(loop);
+    const tick = (now: number) => {
+      if (!dirty && now - drawnAt < GRAPH_MIN_MS) return;
       const frame = playback.frameAt(now);
       if (frame === last && !dirty) return;
       last = frame;
       dirty = false;
+      drawnAt = now + offset;
+      offset = 0;
       const dpr = Math.max(1, window.devicePixelRatio || 1);
-      const w = canvas.clientWidth;
-      const h = canvas.clientHeight;
       const pw = Math.round(w * dpr);
       const ph = Math.round(h * dpr);
       if (canvas.width !== pw || canvas.height !== ph) {
@@ -75,9 +96,9 @@ export function useGraphCanvas(render: (g: GraphContext) => void) {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       renderRef.current({ ctx, w, h, dpr, frame, color });
     };
-    raf = requestAnimationFrame(loop);
+    const stopTick = playback.onTick(tick);
     return () => {
-      cancelAnimationFrame(raf);
+      stopTick();
       resize.disconnect();
       stopTheme();
     };

@@ -2,17 +2,15 @@ import { faForwardStep, faPause, faPlay, faRotateRight } from "@fortawesome/free
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { Button } from "@/components/ui/button";
 import { Segmented, type SegmentedOption } from "@/components/ui/segmented";
-import type { Command, ScenarioInfo, SimConfig, SimFrame } from "@/lib/api";
+import type { Command, ScenarioInfo, SimConfig } from "@/lib/api";
 import { send } from "@/lib/commands";
 import { speedLabel } from "@/lib/format";
-import { playback } from "@/lib/playback";
+import { playback, useConsoleSelect } from "@/lib/playback";
 import { useReconciled } from "@/lib/use-reconciled";
 
 interface ControlsProps {
   online: boolean;
   config: SimConfig | null;
-  /** The newest frame as received (server state), not the replayed one. */
-  frame: SimFrame | null;
   /** The console is showing the replay buffer. */
   replay: boolean;
   /** The replay is playing forward. */
@@ -38,10 +36,11 @@ async function restartFromReplay(command: Command): Promise<void> {
 }
 
 /** Run/pause (in replay: play/pause the replay, plus Live), the scenario selector, Restart, and the speed selector, in one row under the view. */
-export function Controls({ online, config, frame, replay, replayPlaying }: ControlsProps) {
-  const [running, setRunning] = useReconciled(frame?.running);
-  const [scenario, setScenario] = useReconciled(frame?.scenario);
-  const [speed, setSpeed] = useReconciled(frame?.speed);
+export function Controls({ online, config, replay, replayPlaying }: ControlsProps) {
+  // Server state from the newest frame as received, not the replayed one.
+  const [running, setRunning] = useReconciled(useConsoleSelect((s) => s.live?.running));
+  const [scenario, setScenario] = useReconciled(useConsoleSelect((s) => s.live?.scenario));
+  const [speed, setSpeed] = useReconciled(useConsoleSelect((s) => s.live?.speed));
 
   const scenarios = config?.scenarios ?? PLACEHOLDER_SCENARIOS;
   const speeds: SegmentedOption<string>[] = (config?.speeds ?? PLACEHOLDER_SPEEDS).map((s) => ({ value: String(s), label: speedLabel(s) }));

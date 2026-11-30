@@ -64,15 +64,31 @@ join the normal sequence, and each one restarts the run there:
   established. Ground point starts when the station clears the horizon, so the
   slew is done before coverage starts.
 - **GPS:** the receiver only tracks with zenith inside its patch's cone
-  (45 deg half-angle, placeholder) and needs about 30 s of sky to get a fix.
-  Between fixes the orbit estimate is carried forward (gravity + J2). GPS point
-  starts when the fix is over an hour old and ends on a real new fix.
+  (45 deg half-angle, placeholder). Its time to a fix depends on its last fix:
+  15-45 s when it had one within 4 hours (hot start), 1-4 min after that
+  (warm), 5-15 min when it has never had one (cold, as after power-up).
+  Between fixes the orbit estimate is carried forward (gravity + J2), drifting
+  about 1 km an hour, mostly along the track. GPS point starts when the fix is
+  over 45 minutes old and ends on a real new fix. An attempt gives up after
+  10 minutes; it is retried once, 5 minutes later, with a 20 minute limit, and
+  if that fails too, GPS point waits a full 45 minutes (each attempt costs
+  slews, power and wheel momentum). A pass that interrupts an attempt is not
+  a failure.
 - **Sun sensor:** blind in eclipse; sun point then uses the predicted sun.
 
-Speed is 10x, 50x, 100x or 250x sim seconds per wall second. At 250x the
-control and physics step grows from 0.1 s to 0.25 s so the loop can keep up
-(same mode sequence, pass pointing within about 0.1 deg). On a busy machine
-(other apps using the CPU) the achieved speed can fall below the setting.
+Speed is 10x, 50x, 100x, 250x or 500x sim seconds per wall second. The
+control and physics step is 0.1 s up to 100x, 0.25 s at 250x and 0.5 s at
+500x, so the loop runs about 1000 ticks a wall second at most (same mode
+sequence, pass pointing within about 0.2 deg of the 0.1 s run). A tick costs
+about 0.3-0.6 ms of CPU, and the server builds the full display frame only for
+the 30 frames a second it streams. On a very busy machine the achieved speed
+can still fall below the setting.
+
+The SHAMROCK orbit is circular at 500 km and 51.6 deg: 7.61 km/s, one orbit
+every 94.6 minutes (about 11 s at 500x). Frames also carry the attitude
+relative to the local orbit frame (roll, pitch, yaw), the ground-track heading
+and speed, and the percent of the last orbit (rolling) spent in each
+pointing mode.
 Normal starts from a fixed 10 deg/s launch tumble (a common design tip-off
 rate) and detumbles in about 48 sim minutes (about 30 s at 100x), before its
 Notre Dame pass. The Detumble scenario draws a new tumble each run: a random
@@ -93,7 +109,7 @@ tracking.
 | Option | Default | Meaning |
 |---|---|---|
 | `--scenario normal\|detumble\|operational` | `normal` | Where to start (switchable in the console). |
-| `--speed 10\|50\|100\|250` | `50` | Sim seconds per wall second. |
+| `--speed 10\|50\|100\|250\|500` | `50` | Sim seconds per wall second. |
 | `--paused` | off | Start paused. |
 | `--write-log` | off | Write the log to `logs/demo/` (also at `/api/export.csv`). |
 | `--port` | `1842` | Port for the console and API. |

@@ -61,6 +61,8 @@ export interface OrbitSceneOptions {
   canvas: HTMLCanvasElement;
   /** The frame to draw at animation time `now`. */
   getFrame: (now: number) => SimFrame | null;
+  /** Run a callback on every animation frame (the shared playback loop); returns a function that stops it. */
+  onTick: (tick: (now: number) => void) => () => void;
   /** Changes whenever the run starts over (new scenario, restart, offline): the trail is cleared. */
   getEpoch: () => number;
   reducedMotion: () => boolean;
@@ -182,10 +184,20 @@ export class OrbitScene {
   private readonly pointers = new Map<number, { x: number; y: number }>();
   private pinchStart = 0;
 
-  private raf = 0;
+  private stopTick: (() => void) | null = null;
   private running = false;
   private disposed = false;
   private lastTime = 0;
+  /** Canvas size in CSS px, from a ResizeObserver (reading it each frame would force a layout). */
+  private width = 0;
+  private height = 0;
+  /** Something besides the frame and the camera changed (size, colors, model, texture): draw the next tick. */
+  private needsRender = true;
+  private renderedFrame: SimFrame | null | undefined = undefined;
+  private readonly renderedPosition = new Vector3();
+  private readonly renderedQuaternion = new Quaternion();
+  /** Trail vertex count the colors were last written for. */
+  private trailColored = -1;
   private readonly cleanup: (() => void)[] = [];
 
   constructor(options: OrbitSceneOptions) {
@@ -223,6 +235,7 @@ export class OrbitScene {
         this.earthMaterial.needsUpdate = true;
         this.textureLoaded = true;
         this.refreshColors();
+        this.needsRender = true;
       },
       undefined,
       () => {
@@ -259,7 +272,7 @@ export class OrbitScene {
     const starGeometry = new BufferGeometry();
     starGeometry.setAttribute("position", new Float32BufferAttribute(starPositions, 3));
     starGeometry.setAttribute("color", new Float32BufferAttribute(starColors, 3));
-    this.stars = new Points(starGeometry, new PointsMaterial({ size: 1.6, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: 0.9, depthWrite: false }));
+    this.stars = new Points(starGeometry, new PointsMaterial({ size: 1.4 * this.renderer.getPixelRatio(), sizeAttenuation: false, vertexColors: true, transparent: true, opacity: 0.9, depthWrite: false }));
     this.scene.add(this.stars);
 
     // Sun: a crisp disc inside a wide glow, far along the sun direction. The
@@ -296,6 +309,16 @@ export class OrbitScene {
 
     this.refreshColors();
     this.bindPointer(canvas);
+    this.width = canvas.clientWidth;
+    this.height = canvas.clientHeight;
+    const resize = new ResizeObserver(([entry]) => {
+      const box = entry.contentBoxSize?.[0];
+      this.width = box ? box.inlineSize : entry.contentRect.width;
+      this.height = box ? box.blockSize : entry.contentRect.height;
+      this.needsRender = true;
+    });
+    resize.observe(canvas);
+    this.cleanup.push(() => resize.disconnect());
     const onVisibility = () => (document.hidden ? this.stop() : this.start());
     document.addEventListener("visibilitychange", onVisibility);
     this.cleanup.push(() => document.removeEventListener("visibilitychange", onVisibility));
@@ -330,6 +353,7 @@ export class OrbitScene {
     (this.station.material as MeshBasicMaterial).color.set(cssVar("--screen-accent"));
     this.pointing.refreshColors();
     if (this.config && this.spacecraftModel?.userData.box) this.setSpacecraftModel(buildBoxSpacecraft(this.config.spacecraft));
+    this.needsRender = true;
   }
 
   /** Pick the camera; the view glides there (at once with reduced motion). */
@@ -343,12 +367,14 @@ export class OrbitScene {
     if (this.running || this.disposed || document.hidden) return;
     this.running = true;
     this.lastTime = performance.now();
-    this.raf = requestAnimationFrame(this.tick);
+    this.needsRender = true;
+    this.stopTick = this.options.onTick(this.tick);
   }
 
   stop(): void {
     this.running = false;
-    cancelAnimationFrame(this.raf);
+    this.stopTick?.();
+    this.stopTick = null;
   }
 
   dispose(): void {
@@ -371,6 +397,7 @@ export class OrbitScene {
     }
     this.spacecraftModel = model;
     this.spacecraft.add(model);
+    this.needsRender = true;
   }
 
   private glowTexture(): CanvasTexture {
@@ -626,9 +653,13 @@ export class OrbitScene {
     const total = count + 1;
     for (let i = 0; i < count; i++) positions.setXYZ(i, points[i].x, points[i].y, points[i].z);
     positions.setXYZ(count, this.satNow.x, this.satNow.y, this.satNow.z);
-    for (let i = 0; i < total; i++) colors.setXYZW(i, 1, 1, 1, ((i + 1) / total) ** 1.5);
+    // The fade only depends on the vertex count.
+    if (total !== this.trailColored) {
+      this.trailColored = total;
+      for (let i = 0; i < total; i++) colors.setXYZW(i, 1, 1, 1, ((i + 1) / total) ** 1.5);
+      colors.needsUpdate = true;
+    }
     positions.needsUpdate = true;
-    colors.needsUpdate = true;
     this.trail.geometry.setDrawRange(0, total);
   }
 
@@ -636,7 +667,6 @@ export class OrbitScene {
 
   private tick = (now: number): void => {
     if (!this.running) return;
-    this.raf = requestAnimationFrame(this.tick);
     // Cap the frame rate: high-refresh displays would otherwise draw 120 frames a
     // second while sim frames arrive at most 30 times a second, taking CPU the
     // simulator needs.
@@ -646,7 +676,8 @@ export class OrbitScene {
     const reduce = this.options.reducedMotion();
 
     const frame = this.options.getFrame(now);
-    if (frame !== this.lastFrame) this.applyFrame(frame);
+    const frameChanged = frame !== this.lastFrame;
+    if (frameChanged) this.applyFrame(frame);
 
     // Glide toward the selected camera.
     const goal = this.cameraMode === "follow" ? 1 : 0;
@@ -654,15 +685,16 @@ export class OrbitScene {
     else if (this.blend !== goal) this.blend = clamp(this.blend + Math.sign(goal - this.blend) * (dt / CAMERA_GLIDE_S), 0, 1);
 
     // Sun: light direction, the far disc and glow (dimmed in eclipse).
-    this.sunLight.position.copy(this.sunDir).multiplyScalar(10);
-    this.sunSprite.position.copy(this.sunDir).multiplyScalar(SUN_DISTANCE);
-    this.sunDisc.position.copy(this.sunSprite.position);
     const eclipse = this.lastFrame?.eclipse === true;
     if (eclipse !== this.sunEclipse) {
       this.sunEclipse = eclipse;
       (this.sunDisc.material as SpriteMaterial).opacity = eclipse ? SUN_ECLIPSE_OPACITY : 1;
       (this.sunSprite.material as SpriteMaterial).opacity = eclipse ? SUN_ECLIPSE_OPACITY : 1;
+      this.needsRender = true;
     }
+    this.sunLight.position.copy(this.sunDir).multiplyScalar(10);
+    this.sunSprite.position.copy(this.sunDir).multiplyScalar(SUN_DISTANCE);
+    this.sunDisc.position.copy(this.sunSprite.position);
 
     // Camera: until the user drags or zooms, the earth rig keeps the spacecraft's
     // side of the Earth in view (a little above it, so more of the ground shows).
@@ -679,25 +711,42 @@ export class OrbitScene {
     }
     this.placeCamera();
 
+    // Follow the canvas size and the device pixel ratio.
+    const ratio = Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO);
+    if (this.renderer.getPixelRatio() !== ratio) {
+      this.renderer.setPixelRatio(ratio);
+      (this.stars.material as PointsMaterial).size = 1.4 * ratio;
+      this.needsRender = true;
+    }
+    const { width, height } = this;
+    const canvas = this.renderer.domElement;
+    if (width > 0 && height > 0 && (canvas.width !== Math.floor(width * ratio) || canvas.height !== Math.floor(height * ratio))) {
+      this.renderer.setSize(width, height, false);
+      this.camera.aspect = width / height;
+      this.camera.updateProjectionMatrix();
+      this.pointing.setResolution(width, height);
+      this.needsRender = true;
+    }
+
+    // Nothing moved (paused, camera settled): keep the last picture.
+    if (
+      !frameChanged &&
+      !this.needsRender &&
+      frame === this.renderedFrame &&
+      this.camera.position.distanceToSquared(this.renderedPosition) < 1e-12 &&
+      Math.abs(this.camera.quaternion.dot(this.renderedQuaternion)) > 1 - 1e-12
+    )
+      return;
+    this.needsRender = false;
+    this.renderedFrame = frame;
+    this.renderedPosition.copy(this.camera.position);
+    this.renderedQuaternion.copy(this.camera.quaternion);
+
     // Spacecraft size and what it points at.
     const look = this.lookForBlend();
     this.spacecraft.scale.setScalar(look.model);
     this.station.scale.setScalar(look.station);
     this.pointing.update(this.lastFrame, this.satNow, this.spacecraft.quaternion, this.stationNow, this.sunDir, look);
-
-    // Follow the canvas size and the device pixel ratio.
-    const canvas = this.renderer.domElement;
-    const ratio = Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO);
-    if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio);
-    const width = canvas.clientWidth;
-    const height = canvas.clientHeight;
-    if (width > 0 && height > 0 && (canvas.width !== Math.floor(width * ratio) || canvas.height !== Math.floor(height * ratio))) {
-      this.renderer.setSize(width, height, false);
-      this.camera.aspect = width / height;
-      this.camera.updateProjectionMatrix();
-    }
-    (this.stars.material as PointsMaterial).size = 1.4 * ratio;
-    this.pointing.setResolution(width, height);
     this.sunCue.update(this.camera, this.sunDisc.position, SUN_DISC_RADIUS, width, height, this.lastFrame !== null, eclipse);
 
     this.renderer.render(this.scene, this.camera);

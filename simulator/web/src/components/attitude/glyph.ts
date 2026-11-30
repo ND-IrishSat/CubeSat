@@ -50,6 +50,8 @@ type Spacecraft = SimConfig["spacecraft"];
 /** Distance from the body center to the farthest corner of the model (deployed panels included), scene units. */
 const GLYPH_RADIUS = 1.2;
 const EYE_DISTANCE = 6.2;
+/** Skip a redraw while every part has turned less than this since the last one (|dot| of the quaternions: about 0.1 degree). */
+const SAME_TURN = Math.cos(((0.1 * Math.PI) / 180) / 2);
 /** Re-aim the camera only when the sun has moved more than this, rad. */
 const SUN_STEP = (2 * Math.PI) / 180;
 const Z_ECI = new Vector3(0, 0, 1);
@@ -64,6 +66,8 @@ export interface GlyphOptions {
   canvas: HTMLCanvasElement;
   /** The frame to draw at animation time `now`. */
   getFrame: (now: number) => SimFrame | null;
+  /** Run a callback on every animation frame (the shared playback loop); returns a function that stops it. */
+  onTick: (tick: (now: number) => void) => () => void;
 }
 
 export class AttitudeGlyph {
@@ -84,7 +88,10 @@ export class AttitudeGlyph {
   private lastFrame: SimFrame | null | undefined = undefined;
   private lastWidth = 0;
   private lastHeight = 0;
-  private raf = 0;
+  private stopTick: (() => void) | null = null;
+  /** Canvas size in CSS px, from a ResizeObserver (reading it each frame would force a layout). */
+  private width = 0;
+  private height = 0;
   private running = false;
   private disposed = false;
   private readonly cleanup: (() => void)[] = [];
@@ -98,6 +105,17 @@ export class AttitudeGlyph {
     this.scene.add(new AmbientLight(0xffffff, 0.9), this.key, this.target, this.ghost);
     this.target.visible = false;
     this.ghost.visible = false;
+
+    const canvas = options.canvas;
+    this.width = canvas.clientWidth;
+    this.height = canvas.clientHeight;
+    const resize = new ResizeObserver(([entry]) => {
+      const box = entry.contentBoxSize?.[0];
+      this.width = box ? box.inlineSize : entry.contentRect.width;
+      this.height = box ? box.blockSize : entry.contentRect.height;
+    });
+    resize.observe(canvas);
+    this.cleanup.push(() => resize.disconnect());
 
     const onVisibility = () => (document.hidden ? this.stop() : this.start());
     document.addEventListener("visibilitychange", onVisibility);
@@ -118,12 +136,13 @@ export class AttitudeGlyph {
   start(): void {
     if (this.running || this.disposed || document.hidden) return;
     this.running = true;
-    this.raf = requestAnimationFrame(this.tick);
+    this.stopTick = this.options.onTick(this.tick);
   }
 
   stop(): void {
     this.running = false;
-    cancelAnimationFrame(this.raf);
+    this.stopTick?.();
+    this.stopTick = null;
   }
 
   dispose(): void {
@@ -158,6 +177,7 @@ export class AttitudeGlyph {
       this.scene.add(marker);
     }
     this.lastFrame = undefined; // force a redraw
+    this.drawn.force = true;
   }
 
   /** Place the eye on the sun side, a little ahead and above, and light from the sun. */
@@ -176,17 +196,19 @@ export class AttitudeGlyph {
   private readonly sunNow = new Vector3();
 
   private lastDraw = 0;
+  /** What the last redraw showed, so a still or barely moving attitude is not redrawn. */
+  private drawn = { visible: "", force: true };
+  private readonly drawnGhost = new Quaternion();
+  private readonly drawnTarget = new Quaternion();
+  private readonly drawnMarker = new Quaternion();
 
-  private tick = (now: number = performance.now()): void => {
+  private tick = (now: number): void => {
     if (!this.running) return;
-    this.raf = requestAnimationFrame(this.tick);
-    if (now - this.lastDraw < 1000 / 30) return; // the inset only needs 30 fps
+    if (now - this.lastDraw < 1000 / 30 - 2) return; // the inset only needs 30 fps
     this.lastDraw = now;
 
-    const canvas = this.renderer.domElement;
     const ratio = Math.min(window.devicePixelRatio, 1.5);
-    const width = canvas.clientWidth;
-    const height = canvas.clientHeight;
+    const { width, height } = this;
     if (width === 0 || height === 0) return;
     const resized = width !== this.lastWidth || height !== this.lastHeight || this.renderer.getPixelRatio() !== ratio;
     if (resized) {
@@ -207,7 +229,10 @@ export class AttitudeGlyph {
     this.target.visible = built && frame !== null && frame.q_target !== null;
     if (frame) {
       this.sunNow.set(...frame.sun_eci);
-      if (this.sunNow.lengthSq() > 0 && this.sunNow.normalize().angleTo(this.sun) > SUN_STEP) this.aimCamera(this.sunNow);
+      if (this.sunNow.lengthSq() > 0 && this.sunNow.normalize().angleTo(this.sun) > SUN_STEP) {
+        this.aimCamera(this.sunNow);
+        this.drawn.force = true;
+      }
       attitudeToThree(frame.q, this.ghost.quaternion);
       if (frame.q_target) attitudeToThree(frame.q_target, this.target.quaternion);
     }
@@ -218,6 +243,21 @@ export class AttitudeGlyph {
       eciToThree(reference.dir, this.markerDir).normalize();
       marker.quaternion.copy(this.markerTurn.setFromUnitVectors(Y, this.markerDir));
     }
+    const visible = `${this.ghost.visible}${this.target.visible}${reference?.kind ?? ""}`;
+    const same = (a: Quaternion, b: Quaternion) => Math.abs(a.dot(b)) >= SAME_TURN;
+    if (
+      !resized &&
+      !this.drawn.force &&
+      visible === this.drawn.visible &&
+      same(this.ghost.quaternion, this.drawnGhost) &&
+      same(this.target.quaternion, this.drawnTarget) &&
+      (!reference || same(this.markerTurn, this.drawnMarker))
+    )
+      return;
+    this.drawn = { visible, force: false };
+    this.drawnGhost.copy(this.ghost.quaternion);
+    this.drawnTarget.copy(this.target.quaternion);
+    if (reference) this.drawnMarker.copy(this.markerTurn);
     this.renderer.render(this.scene, this.camera);
   };
 }

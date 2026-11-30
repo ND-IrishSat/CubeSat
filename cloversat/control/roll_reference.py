@@ -24,25 +24,30 @@ work).
 """
 from __future__ import annotations
 
+import math
+
 import numpy as np
 
 from cloversat.datatypes.vector_types import Vec3
+from cloversat.geometry.vector_math import cross, dot3, norm3
 
 DEFAULT_MIN_SEPARATION = np.radians(15.0)
 
 
 def _unit(v: Vec3) -> np.ndarray:
     v = np.asarray(v, dtype=np.float64)
-    norm = float(np.linalg.norm(v))
-    if v.shape != (3,) or not np.isfinite(norm) or norm == 0.0:
+    if v.shape != (3,):
+        raise ValueError("expected a finite, non-zero 3-vector")
+    norm = norm3(v)
+    if not math.isfinite(norm) or norm == 0.0:
         raise ValueError("expected a finite, non-zero 3-vector")
     return v / norm
 
 
 def separation_from_axis(axis: Vec3, direction: Vec3) -> float:
     """Angle between ``direction`` and the line along ``axis`` (either sense) [rad]."""
-    c = abs(float(np.dot(_unit(axis), _unit(direction))))
-    return float(np.arccos(min(1.0, c)))
+    c = abs(dot3(_unit(axis), _unit(direction)))
+    return math.acos(min(1.0, c))
 
 
 def pick_roll_reference(
@@ -59,4 +64,4 @@ def pick_roll_reference(
 
 def orbit_normal(r_eci: Vec3, v_eci: Vec3) -> Vec3:
     """Unit orbit normal ``r x v`` (ECI)."""
-    return _unit(np.cross(_unit(r_eci), np.asarray(v_eci, dtype=np.float64)))
+    return _unit(cross(_unit(r_eci), np.asarray(v_eci, dtype=np.float64)))

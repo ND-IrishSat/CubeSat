@@ -17,9 +17,12 @@ Port from: none. Same idea as devices/sim/gyro_sim.py (detumble branch), but
 Stand-ins: the sun sensor sees the sun in every direction (no field-of-view
 limit yet), and reads nothing in eclipse (real-world mode only). The GPS
 receiver, when given its antenna (``gps_patch_normal_body`` and
-``half_fov``), only tracks with zenith inside that cone, and needs
-``ttff_s`` of continuous sky before its first fix after losing lock; without
-an antenna it always has a fix (the original behavior). ECEF <-> ECI uses the
+``half_fov``), only tracks with zenith inside that cone, and needs a time to
+first fix (TTFF) of continuous sky after losing lock; without an antenna it
+always has a fix (the original behavior). The TTFF is drawn per acquisition
+and depends on how recently the receiver last had a fix (see ``TTFF_S``):
+a hot start (recent ephemeris) is tens of seconds, a warm start a few
+minutes, a cold start (never locked) up to about 15 minutes. ECEF <-> ECI uses the
 Earth rotation angle from ``inputs.py``.
 """
 from __future__ import annotations
@@ -89,6 +92,18 @@ class DemoGyro(GyroInterface):
         return Sample(value=q, t=self._physics.t, valid=True)
 
 
+TTFF_S = {
+    "hot": (15.0, 45.0),
+    "warm": (60.0, 240.0),
+    "cold": (300.0, 900.0),
+}
+"""Time to first fix [s], (low, high) of a uniform draw, by start type. Placeholder
+LEO figures: hot = last fix within ``HOT_START_S`` (ephemeris still good),
+warm = an older fix (almanac only), cold = no fix yet this power-up."""
+HOT_START_S = 4.0 * 3600.0
+"""A fix this recent [s] gives a hot start (GPS ephemeris is good for about 4 h)."""
+
+
 class DemoGps(GpsInterface):
     """GPS stand-in: noisy orbit position and velocity as an ECEF fix."""
 
@@ -98,14 +113,19 @@ class DemoGps(GpsInterface):
         inputs: DemoInputs,
         gps_patch_normal_body: Optional[Vec3] = None,
         half_fov: Optional[float] = None,
-        ttff_s: float = 30.0,
+        ttff_s: Optional[float] = None,
     ) -> None:
+        """``ttff_s`` fixes the time to first fix [s]; None draws it per acquisition (``TTFF_S``)."""
         self._physics = physics
         self._inputs = inputs
         self._patch = None if gps_patch_normal_body is None else np.asarray(gps_patch_normal_body, dtype=np.float64)
         self._half_fov = half_fov
-        self._ttff_s = ttff_s
+        self._ttff_fixed = ttff_s
+        self._rng = np.random.default_rng([inputs.scenario.seed, 2])  # own stream: the other draws stay as they were
         self._sky_since: Optional[float] = None
+        self._last_lock_t: Optional[float] = None
+        self.ttff_s: Optional[float] = None  # the current acquisition's time to fix
+        self.start_type: Optional[str] = None
         self.locked = self._patch is None
 
     def off_zenith(self) -> Optional[float]:
@@ -119,12 +139,27 @@ class DemoGps(GpsInterface):
         if self._patch is None:
             return
         if self.off_zenith() > self._half_fov:
+            if self.locked:
+                self._last_lock_t = t
             self._sky_since, self.locked = None, False
             return
+        if self.locked:
+            self._last_lock_t = t
+            return
         if self._sky_since is None:
+            # Sky again: a new acquisition, its time depending on the last fix.
             self._sky_since = t
-        if not self.locked and t - self._sky_since >= self._ttff_s:
+            if self._last_lock_t is None:
+                self.start_type = "cold"
+            elif t - self._last_lock_t <= HOT_START_S:
+                self.start_type = "hot"
+            else:
+                self.start_type = "warm"
+            low, high = TTFF_S[self.start_type]
+            self.ttff_s = self._ttff_fixed if self._ttff_fixed is not None else float(self._rng.uniform(low, high))
+        if t - self._sky_since >= self.ttff_s:
             self.locked = True
+            self._last_lock_t = t
 
     def init(self) -> None:
         """Nothing to bring up."""

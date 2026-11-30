@@ -52,7 +52,7 @@ export function deriveStatus(frame: SimFrame | null): Status[] {
       ? { key: "gps", tone: "idle", label: "GPS: no data" }
       : frame.gps_locked
         ? { key: "gps", tone: "info", label: "GPS lock" }
-        : { key: "gps", tone: "idle", label: "GPS searching" },
+        : { key: "gps", tone: "idle", label: "GPS idle" },
     frame.eclipse === undefined
       ? { key: "sun", tone: "idle", label: "Sun: no data" }
       : frame.eclipse

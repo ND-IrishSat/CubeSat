@@ -1,9 +1,8 @@
 import { useState } from "react";
 import { Lcd } from "@/components/ui/lcd";
-import type { SimFrame } from "@/lib/api";
 import { axisNumber, DecadeRange, drawTimeGrid, type GraphContext, type Plot, Series, snap, spanLabel, strokeSeries, TimeWindow, useGraphCanvas } from "@/lib/graph";
 import { DASH, fmt, withUnit } from "@/lib/format";
-import { playback } from "@/lib/playback";
+import { playback, shallowEqual, useConsoleSelect } from "@/lib/playback";
 import { ON_TARGET_DEG } from "@/lib/status";
 
 /** Canvas layout, CSS px. */
@@ -94,7 +93,7 @@ function caption(g: GraphContext, p: Plot, text: string, top: number): void {
  * Pointing error and body rate as stacked strip charts over the buffered
  * history (log scales), with the current values on LCDs and the aim.
  */
-export function PointingGraph({ frame }: { frame: SimFrame | null }) {
+export function PointingGraph() {
   const [s] = useState(newState);
 
   const ref = useGraphCanvas((g) => {
@@ -151,13 +150,21 @@ export function PointingGraph({ frame }: { frame: SimFrame | null }) {
     }
   });
 
-  const err = frame?.err_deg ?? null;
-  const rate = frame?.rate_dps;
-  const aim = frame?.aim_label || (frame ? "No target" : DASH);
-  const window = s.shownWindow ? spanLabel(s.shownWindow) : "";
-  const label = !frame
-    ? "Pointing error and body rate graph: no data"
-    : `Pointing error ${err === null ? "no target" : `${fmt(err, 2)} degrees`}, body rate ${fmt(rate, 3)} degrees per second${window ? `; graph of the last ${window} of sim time` : ""}.`;
+  // The text on screen, so the panel re-renders only when a readout changes.
+  const { errText, aimText, rateText, aim, label } = useConsoleSelect(({ frame }) => {
+    const err = frame?.err_deg ?? null;
+    const rate = frame?.rate_dps;
+    const window = s.shownWindow ? spanLabel(s.shownWindow) : "";
+    return {
+      errText: err === null ? DASH : withUnit(err, err < 10 ? 2 : 1, "°"),
+      aimText: withUnit(frame?.aim_deg, 2, "°"),
+      rateText: withUnit(rate, rate !== undefined && rate < 0.1 ? 3 : 2, "°/s"),
+      aim: frame?.aim_label || (frame ? "No target" : DASH),
+      label: !frame
+        ? "Pointing error and body rate graph: no data"
+        : `Pointing error ${err === null ? "no target" : `${fmt(err, 2)} degrees`}, body rate ${fmt(rate, 3)} degrees per second${window ? `; graph of the last ${window} of sim time` : ""}.`,
+    };
+  }, shallowEqual);
 
   return (
     <section className="panel">
@@ -167,12 +174,12 @@ export function PointingGraph({ frame }: { frame: SimFrame | null }) {
       </div>
       <div className="graph-readouts graph-readouts-pointing">
         <Lcd size="readout" label="Error" className="lcd-big">
-          {err === null ? DASH : withUnit(err, err < 10 ? 2 : 1, "°")}
+          {errText}
         </Lcd>
         <Lcd size="readout" label="Aim">
-          {withUnit(frame?.aim_deg, 2, "°")}
+          {aimText}
         </Lcd>
-        <Lcd size="readout" label="Body rate">{withUnit(rate, rate !== undefined && rate < 0.1 ? 3 : 2, "°/s")}</Lcd>
+        <Lcd size="readout" label="Body rate">{rateText}</Lcd>
       </div>
       <canvas ref={ref} className="graph" role="img" aria-label={label} />
     </section>

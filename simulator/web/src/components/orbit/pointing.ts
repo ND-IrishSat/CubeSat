@@ -22,6 +22,8 @@ import {
   BufferGeometry,
   Float32BufferAttribute,
   Group,
+  type InterleavedBuffer,
+  type InterleavedBufferAttribute,
   Mesh,
   MeshBasicMaterial,
   Quaternion,
@@ -77,12 +79,20 @@ function basis(axis: Vector3, u: Vector3, w: Vector3): void {
   w.crossVectors(axis, u);
 }
 
-/** A screen-space-width line (1 px GL lines are too thin to read). */
+/**
+ * A screen-space-width line (1 px GL lines are too thin to read). Its GPU
+ * buffers are made once and rewritten in place each frame: LineGeometry's
+ * setPositions and computeLineDistances allocate new buffers (and new GL
+ * buffers) on every call.
+ */
 class Ray {
   readonly line: Line2;
   readonly material: LineMaterial;
   private readonly geometry = new LineGeometry();
   private readonly buffer: Float32Array;
+  /** Segment pairs (xyz xyz per segment) and the dash distances (d0 d1 per segment), as uploaded. */
+  private readonly pairs: InterleavedBuffer;
+  private readonly distances: InterleavedBuffer;
 
   constructor(points: number, width: number) {
     this.buffer = new Float32Array(points * 3);
@@ -90,6 +100,9 @@ class Ray {
     this.material = new LineMaterial({ linewidth: width, transparent: true, depthWrite: false, worldUnits: false });
     this.line = new Line2(this.geometry, this.material);
     this.line.frustumCulled = false;
+    this.line.computeLineDistances();
+    this.pairs = (this.geometry.getAttribute("instanceStart") as InterleavedBufferAttribute).data;
+    this.distances = (this.geometry.getAttribute("instanceDistanceStart") as InterleavedBufferAttribute).data;
   }
 
   get positions(): Float32Array {
@@ -98,8 +111,34 @@ class Ray {
 
   /** Push the buffer to the GPU; dashed lines also need their distances. */
   commit(): void {
-    this.geometry.setPositions(this.buffer);
-    if (this.material.dashed) this.line.computeLineDistances();
+    const src = this.buffer;
+    const pairs = this.pairs.array as Float32Array;
+    const segments = src.length / 3 - 1;
+    for (let i = 0; i < segments; i++) {
+      const a = i * 3;
+      const o = i * 6;
+      pairs[o] = src[a];
+      pairs[o + 1] = src[a + 1];
+      pairs[o + 2] = src[a + 2];
+      pairs[o + 3] = src[a + 3];
+      pairs[o + 4] = src[a + 4];
+      pairs[o + 5] = src[a + 5];
+    }
+    this.pairs.needsUpdate = true;
+    if (this.material.dashed) {
+      const d = this.distances.array as Float32Array;
+      let total = 0;
+      for (let i = 0; i < segments; i++) {
+        const a = i * 3;
+        d[i * 2] = total;
+        total += Math.hypot(src[a + 3] - src[a], src[a + 4] - src[a + 1], src[a + 5] - src[a + 2]);
+        d[i * 2 + 1] = total;
+      }
+      this.distances.needsUpdate = true;
+    }
+    // Keeps the depth sort of transparent objects right (no allocation once made).
+    this.geometry.computeBoundingBox();
+    this.geometry.computeBoundingSphere();
   }
 
   segment(a: Vector3, b: Vector3): void {

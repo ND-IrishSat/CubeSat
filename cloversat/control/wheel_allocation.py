@@ -22,10 +22,15 @@ Later:
 """
 from __future__ import annotations
 
+import math
+
 import numpy as np
 import numpy.typing as npt
 
 from cloversat.datatypes.vector_types import Vec3
+
+
+_ALLOCATION_CACHE: dict[tuple, npt.NDArray[np.float64]] = {}
 
 
 def allocation_matrix(wheel_matrix: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
@@ -40,7 +45,15 @@ def allocation_matrix(wheel_matrix: npt.NDArray[np.float64]) -> npt.NDArray[np.f
     if not np.all(np.isfinite(wheel_matrix)):
         raise ValueError("wheel_matrix must be finite")
     # Minimum-norm solution: exact inverse for 3 wheels, smallest wheel torques for 4+.
-    return np.linalg.pinv(wheel_matrix)
+    # The wheel geometry is fixed, so the SVD behind pinv is done once per matrix.
+    key = (wheel_matrix.shape, wheel_matrix.tobytes())
+    cached = _ALLOCATION_CACHE.get(key)
+    if cached is None:
+        if len(_ALLOCATION_CACHE) >= 8:
+            _ALLOCATION_CACHE.clear()
+        cached = _ALLOCATION_CACHE[key] = np.linalg.pinv(wheel_matrix)
+        cached.setflags(write=False)
+    return cached
 
 
 def allocate_wheel_torque(
@@ -62,9 +75,9 @@ def allocate_wheel_torque(
         ValueError: If ``tau_body`` is not a finite 3-vector or the limit is not positive.
     """
     tau_body = np.asarray(tau_body, dtype=np.float64)
-    if tau_body.shape != (3,) or not np.all(np.isfinite(tau_body)):
+    if tau_body.shape != (3,) or not all(math.isfinite(c) for c in tau_body.tolist()):
         raise ValueError("tau_body must be a finite 3-vector")
-    if not np.isfinite(max_wheel_torque) or max_wheel_torque <= 0.0:
+    if not math.isfinite(max_wheel_torque) or max_wheel_torque <= 0.0:
         raise ValueError("max_wheel_torque must be a positive number")
 
     tau_wheels = allocation_matrix(wheel_matrix) @ tau_body

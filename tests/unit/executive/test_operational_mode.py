@@ -98,3 +98,54 @@ def test_gps_point_waits_for_a_real_fix_and_operational_never_leaves_by_itself()
 def test_bad_thresholds_are_rejected():
     with pytest.raises(ValueError):
         OperationalMode(PARAMS, SubmodeRules(dump_h_start=1e-3, dump_h_stop=2e-3), lambda e, t: False, lambda t: 0.0)
+
+
+# ---- GPS acquisition timeout and the single retry ----
+
+TIMED = SubmodeRules(
+    dump_h_start=3e-3, dump_h_stop=1e-3, gps_refix_period_s=100.0, gps_fresh_s=2.0,
+    gps_acquire_timeout_s=50.0, gps_retry_wait_s=30.0, gps_retry_timeout_s=80.0,
+)
+
+
+def _gps_mode(fix_t):
+    """Operational mode whose last GPS fix was at ``fix_t[0]`` (mutable)."""
+    m = OperationalMode(PARAMS, TIMED, lambda e, t: False, lambda t: t - fix_t[0])
+    m.enter(0.0)
+    return m
+
+
+def _run(m, t0, t1, estimate):
+    seen = []
+    for t in range(t0, t1):
+        cmd = m.step(estimate, FLAGS, float(t))
+        seen.append((t, cmd.submode, m.reason))
+    return seen
+
+
+def test_gps_point_times_out_retries_once_then_waits_a_cycle():
+    from cloversat.executive.operational_mode import GPS_TIMED_OUT
+    fix_t = [0.0]
+    m = _gps_mode(fix_t)
+    est = World().estimate()
+    seen = _run(m, 0, 400, est)
+    gps_starts = [t for (t, sub, _), (_, prev, _) in zip(seen[1:], seen[:-1]) if sub is SubMode.GPS_POINT and prev is not SubMode.GPS_POINT]
+    # First try when the fix passes 100 s, gives up at +50 s, retries 30 s later, gives up at +80 s,
+    # then nothing until a full refix period (100 s) after that.
+    assert gps_starts[:2] == [101, 101 + 50 + 30]
+    second_end = 101 + 50 + 30 + 80
+    assert all(t >= second_end + 100 for t in gps_starts[2:])
+    reasons = [r for _, _, r in seen]
+    assert any(GPS_TIMED_OUT in r and "retry" in r for r in reasons)
+    assert any("next cycle" in r for r in reasons)
+
+
+def test_a_fix_clears_the_back_off():
+    fix_t = [0.0]
+    m = _gps_mode(fix_t)
+    est = World().estimate()
+    _run(m, 0, 160, est)  # first attempt timed out at 151; retry waits until 181
+    assert m.gps_failures == 1
+    fix_t[0] = 160.0  # a fix arrives by chance during sun point
+    m.step(est, FLAGS, 161.0)
+    assert m.gps_failures == 0 and m.gps_next_try == float("-inf")

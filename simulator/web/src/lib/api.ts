@@ -117,7 +117,29 @@ export interface SimFrame {
   gps_off_zenith_deg?: number | null;
   /** Seconds since the last GPS fix. */
   gps_fix_age_s?: number | null;
+  /**
+   * Percent of the last orbit (rolling, one orbit period of sim time) spent
+   * in each mode: keyed by sub-mode while OPERATIONAL (e.g. "GPS_POINT"),
+   * else by mode (e.g. "DETUMBLE"). Missing keys are 0. Before a full orbit
+   * has run, the percents are of the time run so far.
+   */
+  orbit_share_pct?: OrbitSharePct;
+  /**
+   * Body attitude relative to the local orbit frame (LVLH: x along travel in
+   * the orbit plane, z to nadir, y opposite the orbit normal), as 3-2-1 Euler
+   * angles, deg. Roll and yaw are in ±180, pitch in ±90; all 0 is aligned with LVLH.
+   */
+  attitude_lvlh_deg?: { roll: number; pitch: number; yaw: number };
+  /** Ground-track heading, deg clockwise from north, 0 to 360. */
+  heading_deg?: number;
+  /** Inertial orbital speed, km/s. */
+  speed_km_s?: number;
+  /** Speed of the sub-satellite point over the ground, km/s. */
+  ground_speed_km_s?: number;
 }
+
+/** Mode key (e.g. "GPS_POINT") to percent of the last orbit spent in it; see SimFrame.orbit_share_pct. */
+export type OrbitSharePct = Partial<Record<string, number>>;
 
 export type Command =
   | { cmd: "play" }

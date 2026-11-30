@@ -18,7 +18,7 @@
 // The buffer is cleared when the scenario changes or the run restarts (sim
 // time jumps back) and when the simulator goes offline.
 
-import { useSyncExternalStore } from "react";
+import { useRef, useSyncExternalStore } from "react";
 import type { SimConfig, SimFrame } from "./api";
 import { send } from "./commands";
 import { interpolateFrame } from "./interpolate";
@@ -46,6 +46,11 @@ export interface ConsoleSnapshot {
 
 /** Wall seconds of running time the replay buffer keeps. */
 export const REPLAY_WINDOW_S = 60;
+
+/** One key per mode for coloring: the sub-mode while OPERATIONAL (e.g. "GPS_POINT"), else the mode. */
+export function modeKey(frame: Pick<SimFrame, "mode" | "submode">): string {
+  return frame.mode === "OPERATIONAL" && frame.submode ? frame.submode : frame.mode;
+}
 /** A pause longer than this between frames counts as this much buffer time. */
 const MAX_GAP_S = 1;
 /** Live delay bounds, wall seconds. */
@@ -96,6 +101,7 @@ class Playback {
   private publishedAt = 0;
   private urgent = true;
   private raf = 0;
+  private tickers = new Set<(now: number) => void>();
   /** Bumped whenever the buffer is cleared (new scenario, restart, offline). */
   epoch = 0;
 
@@ -105,6 +111,16 @@ class Playback {
   };
 
   getSnapshot = (): ConsoleSnapshot => this.snapshot;
+
+  /**
+   * Run `tick` on every animation frame, after the playhead has advanced (one
+   * shared requestAnimationFrame loop drives the 3D views and the graphs).
+   * Returns a function that stops the calls.
+   */
+  onTick(tick: (now: number) => void): () => void {
+    this.tickers.add(tick);
+    return () => this.tickers.delete(tick);
+  }
 
   /** Follow the stream and publish to React. Returns a function that stops it. */
   start(): () => void {
@@ -117,6 +133,7 @@ class Playback {
     const loop = (now: number) => {
       this.raf = requestAnimationFrame(loop);
       this.advance(now);
+      this.tickers.forEach((tick) => tick(now));
       this.publish(now);
     };
     this.raf = requestAnimationFrame(loop);
@@ -153,6 +170,26 @@ class Playback {
     }
     visit(shown);
     return { first: this.entries[0].frame.t, newest: this.newest().frame.t, shown: end };
+  }
+
+  /**
+   * The buffer as runs of one mode (the sub-mode while OPERATIONAL), oldest
+   * first, on the buffer clock (wall seconds), for the replay bar's mode
+   * timeline. `first` and `newest` are the clock at the ends of the buffer.
+   */
+  modeRuns(): { first: number; newest: number; runs: { key: string; from: number; to: number }[] } | null {
+    if (this.entries.length < 2) return null;
+    const runs: { key: string; from: number; to: number }[] = [];
+    for (const { frame, w } of this.entries) {
+      const key = modeKey(frame);
+      const last = runs[runs.length - 1];
+      if (last && last.key === key) last.to = w;
+      else {
+        if (last) last.to = w; // a run lasts until the next one starts
+        runs.push({ key, from: w, to: w });
+      }
+    }
+    return { first: this.entries[0].w, newest: this.newest().w, runs };
   }
 
   get viewMode(): ViewMode {
@@ -401,7 +438,44 @@ class Playback {
 
 export const playback = new Playback();
 
-/** Connection, config, and the frame to show (live or replay). */
-export function useConsole(): ConsoleSnapshot {
-  return useSyncExternalStore(playback.subscribe, playback.getSnapshot);
+/** Object.is, or two arrays with Object.is-equal elements. */
+function same(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+  return a.every((x, i) => Object.is(x, b[i]));
+}
+
+/** Equal when both objects have the same keys with equal values (arrays compared element by element). */
+export function shallowEqual<T>(a: T, b: T): boolean {
+  if (same(a, b)) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  const ka = Object.keys(a) as (keyof T)[];
+  if (ka.length !== Object.keys(b).length) return false;
+  return ka.every((k) => Object.prototype.hasOwnProperty.call(b, k) && same(a[k], b[k]));
+}
+
+/**
+ * A slice of the console state (connection, config, frames, replay). The
+ * component re-renders only when the selected value changes (by `equal`,
+ * Object.is by default; pass shallowEqual for an object of fields), not on
+ * every published frame. Select the formatted text a component shows, not
+ * the raw numbers, so it renders only when what is on screen changes.
+ */
+export function useConsoleSelect<T>(select: (s: ConsoleSnapshot) => T, equal: (a: T, b: T) => boolean = Object.is): T {
+  const selectRef = useRef(select);
+  selectRef.current = select;
+  const cache = useRef<{ snapshot: ConsoleSnapshot; value: T } | null>(null);
+  const getSelected = (): T => {
+    const snapshot = playback.getSnapshot();
+    const cached = cache.current;
+    if (cached && cached.snapshot === snapshot) return cached.value;
+    const value = selectRef.current(snapshot);
+    if (cached && equal(cached.value, value)) {
+      cached.snapshot = snapshot;
+      return cached.value;
+    }
+    cache.current = { snapshot, value };
+    return value;
+  };
+  return useSyncExternalStore(playback.subscribe, getSelected);
 }

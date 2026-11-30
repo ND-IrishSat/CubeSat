@@ -23,7 +23,8 @@ Related open questions: none.
 """
 from __future__ import annotations
 from cloversat.geometry.quaternion import from_rotation_matrix
-from cloversat.geometry.vector_math import cross
+from cloversat.geometry.vector_math import cross, norm3
+import math
 
 from cloversat.datatypes.vector_types import Quat, Vec3
 import numpy as np
@@ -97,7 +98,7 @@ def is_degenerate(primary: Vec3, secondary: Vec3, tol_rad: float = 1e-3) -> bool
     Assumes both input vectors are unit vectors.
     """
     product = cross(primary, secondary)
-    return np.linalg.norm(product) < np.sin(tol_rad)
+    return norm3(product) < math.sin(tol_rad)
 
 
 def fallback_secondary(primary: Vec3) -> Vec3:
@@ -123,15 +124,16 @@ Helper function: normalize a vector so it's magnitude is 1
 def normalize(v: Vec3) -> Vec3:
     """Normalize a vector to unit magnitude."""
     v = np.asarray(v, dtype=float)      # convert Vec3 to numpy array so we can do np operations on it
-    
+
     # For robustness
     if v.shape != (3,):
         raise ValueError("Expected a 3D vector")
-    # For robustness
-    if not np.all(np.isfinite(v)):
-        raise ValueError("Vector contains non-finite values")
 
-    magnitude = np.linalg.norm(v)     # Calculate the magnitude
+    magnitude = norm3(v)     # Calculate the magnitude (inf or nan if any part is)
+
+    # For robustness
+    if not math.isfinite(magnitude):
+        raise ValueError("Vector contains non-finite values")
 
     if magnitude == 0 or not np.isfinite(magnitude):
         raise ValueError("Invalid vector magnitude")

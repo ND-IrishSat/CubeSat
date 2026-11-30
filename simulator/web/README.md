@@ -83,7 +83,7 @@ switches them; a scenario only picks where the run starts.
     - **Detumble**: from launch until stable; it then loops.
     - **Operational**: starts in operational and cycles the pointing modes.
   - **Restart** key: runs the selected scenario again from its start.
-  - **Speed**: 10×, 50×, 100× or 250× sim time over wall time.
+  - **Speed**: 10×, 50×, 100×, 250× or 500× sim time over wall time.
 - **Replay bar**, between the view and the controls: covers the last minute
   of running (wall time; pauses don't use it up). Drag it back, or use the
   arrow keys (1 s), Page Up/Down (10 s) and Home/End, and the run pauses and

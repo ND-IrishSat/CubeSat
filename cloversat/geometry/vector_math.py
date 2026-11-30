@@ -12,6 +12,8 @@ faster and gives the same result.
 """
 from __future__ import annotations
 
+import math
+
 import numpy as np
 
 from cloversat.datatypes.vector_types import Vec3
@@ -22,3 +24,14 @@ def cross(a: Vec3, b: Vec3) -> Vec3:
     ax, ay, az = float(a[0]), float(a[1]), float(a[2])
     bx, by, bz = float(b[0]), float(b[1]), float(b[2])
     return np.array([ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx])
+
+
+def norm3(v: Vec3) -> float:
+    """Length of a 3-vector (``numpy.linalg.norm`` without its per-call cost)."""
+    x, y, z = float(v[0]), float(v[1]), float(v[2])
+    return math.sqrt(x * x + y * y + z * z)
+
+
+def dot3(a: Vec3, b: Vec3) -> float:
+    """Dot product of two 3-vectors."""
+    return float(a[0]) * float(b[0]) + float(a[1]) * float(b[1]) + float(a[2]) * float(b[2])

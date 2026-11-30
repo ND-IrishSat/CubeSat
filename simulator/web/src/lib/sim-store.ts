@@ -10,7 +10,6 @@ export type Connection = "connecting" | "online" | "offline";
 export interface SimSnapshot {
   connection: Connection;
   config: SimConfig | null;
-  frame: SimFrame | null;
 }
 
 const RETRY_MS = 2000;
@@ -20,7 +19,7 @@ const STALE_MS = 4000;
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 class SimStore {
-  private snapshot: SimSnapshot = { connection: "connecting", config: null, frame: null };
+  private snapshot: SimSnapshot = { connection: "connecting", config: null };
   private latest: SimFrame | null = null;
   private listeners = new Set<() => void>();
   private frameListeners = new Set<(frame: SimFrame | null, at: number) => void>();
@@ -118,16 +117,20 @@ class SimStore {
     this.latest = null;
     const at = performance.now();
     this.frameListeners.forEach((listener) => listener(null, at));
-    this.set({ connection: "offline", config: this.snapshot.config, frame: null });
+    this.set({ connection: "offline", config: this.snapshot.config });
   }
 
-  /** Coalesce frames so React renders at most once per animation frame. */
+  /**
+   * Coalesce frames so listeners hear at most once per animation frame. Only
+   * the connection matters to them (frames reach playback.ts through
+   * onFrame), so once online, frames do not notify at all.
+   */
   private queueNotify(): void {
-    if (this.notifyQueued) return;
+    if (this.notifyQueued || this.snapshot.connection === "online") return;
     this.notifyQueued = true;
     requestAnimationFrame(() => {
       this.notifyQueued = false;
-      if (this.latest) this.set({ connection: "online", config: this.snapshot.config, frame: this.latest });
+      if (this.latest) this.set({ connection: "online", config: this.snapshot.config });
     });
   }
 

@@ -44,7 +44,7 @@ def post(url, payload, origin=None):
 def test_config_describes_the_demo(running):
     _, base = running
     config = json.loads(get(base + "/api/config")[2])
-    assert config["name"] == "SHAMROCK" and config["speeds"] == [10, 50, 100, 250] == [int(v) for v in SPEEDS]
+    assert config["name"] == "SHAMROCK" and config["speeds"] == [10, 50, 100, 250, 500] == [int(v) for v in SPEEDS]
     assert [m["key"] for m in config["modes"]] == ["BOOT", "DETUMBLE", "ORIENT_TRANSITION", "OPERATIONAL", "SAFE"]
     assert [m["key"] for m in config["submodes"]] == [m["key"] for m in SUBMODES]
     assert [s["name"] for s in config["scenarios"]] == ["normal", "detumble", "operational"] == [s["name"] for s in SCENARIOS]
@@ -82,10 +82,14 @@ def test_commands_change_the_run(running):
     assert service.frame_json()["dt"] == 0.1
     assert post(base + "/api/command", {"cmd": "speed", "value": 250})[0] == 200
     assert service.frame_json()["dt"] == 0.25  # the bigger step that lets 250x keep up
+    assert post(base + "/api/command", {"cmd": "speed", "value": 500})[0] == 200
+    assert service.frame_json()["dt"] == 0.5
     assert post(base + "/api/command", {"cmd": "speed", "value": 10})[0] == 200
     assert post(base + "/api/command", {"cmd": "scenario", "value": "operational"})[0] == 200
     frame = service.frame_json()
     assert frame["scenario"] == "operational" and frame["mode"] == "OPERATIONAL" and frame["submode"] is not None
+    share = frame["orbit_share_pct"]
+    assert share and abs(sum(share.values()) - 100.0) < 0.5  # shares of the time run so far add up
     for bad in ({"cmd": "speed", "value": 2}, {"cmd": "scenario", "value": "tour"}, {"cmd": "warp"}, {"value": 1}):
         status, body = post(base + "/api/command", bad)
         assert status == 400 and body["ok"] is False

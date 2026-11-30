@@ -3,32 +3,38 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { Lcd } from "@/components/ui/lcd";
 import { Led, type LedColor } from "@/components/ui/led";
 import { Pill } from "@/components/ui/pill";
-import type { SimFrame } from "@/lib/api";
 import { missionClock, utcClock } from "@/lib/format";
+import { shallowEqual, useConsoleSelect } from "@/lib/playback";
 import type { Connection } from "@/lib/sim-store";
 import type { Tone } from "@/lib/status";
 import type { Theme } from "@/lib/theme";
 
 interface NameplateProps {
   connection: Connection;
-  /** Newest frame as received: the run state. */
-  live: SimFrame | null;
-  /** The frame on screen (live or replay): the clocks. */
-  frame: SimFrame | null;
   replay: boolean;
   theme: Theme;
   onThemeChange: (theme: Theme) => void;
 }
 
-function runState(connection: Connection, frame: SimFrame | null, replay: boolean): { tone: Tone; led: LedColor; label: string } {
+function runState(connection: Connection, live: { running: boolean } | null, replay: boolean): { tone: Tone; led: LedColor; label: string } {
   if (connection === "offline") return { tone: "danger", led: "red", label: "Offline" };
-  if (!frame) return { tone: "idle", led: "off", label: "Connecting" };
+  if (!live) return { tone: "idle", led: "off", label: "Connecting" };
   if (replay) return { tone: "gold", led: "gold", label: "Replay" };
-  return frame.running ? { tone: "ok", led: "green", label: "Running" } : { tone: "idle", led: "off", label: "Paused" };
+  return live.running ? { tone: "ok", led: "green", label: "Running" } : { tone: "idle", led: "off", label: "Paused" };
 }
 
-export function Nameplate({ connection, live, frame, replay, theme, onThemeChange }: NameplateProps) {
-  const state = runState(connection, live, replay);
+export function Nameplate({ connection, replay, theme, onThemeChange }: NameplateProps) {
+  // The newest frame as received gives the run state; the frame on screen (live or replay) the clocks.
+  const { hasLive, running, clock, utc } = useConsoleSelect(
+    (s) => ({
+      hasLive: s.live !== null,
+      running: s.live?.running === true,
+      clock: missionClock(s.frame?.t_rel),
+      utc: s.frame?.utc != null ? utcClock(s.frame.utc) : null,
+    }),
+    shallowEqual,
+  );
+  const state = runState(connection, hasLive ? { running } : null, replay);
   return (
     <header className="plate">
       <div className="mark well">
@@ -38,9 +44,9 @@ export function Nameplate({ connection, live, frame, replay, theme, onThemeChang
         <b>SHAMROCK</b>
         <span>CubeSat simulator · IrishSat</span>
       </div>
-      <Lcd size="plate" label="Mission elapsed">{missionClock(frame?.t_rel)}</Lcd>
-      {frame?.utc != null && (
-        <Lcd size="plate" label="Sim UTC" className="lcd-utc">{utcClock(frame.utc)}</Lcd>
+      <Lcd size="plate" label="Mission elapsed">{clock}</Lcd>
+      {utc !== null && (
+        <Lcd size="plate" label="Sim UTC" className="lcd-utc">{utc}</Lcd>
       )}
       <Pill tone={state.tone}>
         <Led color={state.led} />
