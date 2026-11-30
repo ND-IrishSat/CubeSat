@@ -2,60 +2,66 @@
 #include <vector>
 #include "eigenaxis_gains.hpp"
 
-struct vec
+//------------------------ LINEAR ALGEBRA MULTIPLICATION -----------------------//
+
+// would be good to move this to global lin alg library later
+
+using vec3d = std::vector<double>;
+using matrix3d = std::vector<std::vector<double>>;
+
+// vector addition
+vec3d vec_add(const vec3d& vec1, const vec3d& vec2)
 {
-    std::vector<float> v; 
+    return {vec1[0] + vec2[0], vec1[1] + vec2[1]};
+}
 
-    // constructor
-    vec(std::vector<float> input)
-    : v(input) {}
+// vector addition
+vec3d vec_subtract(const vec3d& vec1, const vec3d& vec2)
+{
+    return {vec1[0] - vec2[0], vec1[1] - vec2[1]};
+}
 
-    // call only one parameter bc compiler automatically calls the aforementioned m variabel
-    vec operator*(const std::vector<std::vector<float>> m)
-{   
-    // assume inputs are 3x3 and 3x1
+// vector multiplication
+vec3d vec_multiply(const vec3d& vec1, const vec3d& vec2)
+{
+    return {vec1[0] * vec2[0], vec1[1] * vec2[1], vec1[2] * vec2[2]};
+}
+
+// matrix/vector multiplication (assumed matrix goes first)
+vec3d mat_vec_multiply(const matrix3d& m, const vec3d& v)
+{
     double first_row = m[0][0] * v[0] + m[0][1] * v[1] + m[0][2] * v[2];
     double second_row = m[1][0] * v[0] + m[1][1] * v[1] + m[1][2] * v[2];
     double third_row = m[2][0] * v[0] + m[2][1] * v[1] + m[2][2] * v[2];
-
-    vec resulting_vector = (first_row, second_row, third_row);
     
-    return resulting_vector;
+    return {first_row, second_row, third_row};
 }
 
-};
-
-struct matrix
+// matrix/matrix multiplication
+matrix3d matrix_multiply(const matrix3d& p, const matrix3d& m)
 {
-    std::vector<std::vector<float>> m;
+    // compute 0-th row of the resulting matrix
+    double id_0_0 = m[0][0] * p[0][0] + m[0][1] * p[1][0] + m[0][2] * p[2][0];
+    double id_0_1 = m[0][0] * p[0][1] + m[0][1] * p[1][1] + m[0][2] * p[2][1];
+    double id_0_2 = m[0][0] * p[0][2] + m[0][1] * p[1][2] + m[0][2] * p[2][2];
+
+    // 1-st row
+    double id_1_0 = m[1][0] * p[0][0] + m[1][1] * p[1][0] + m[1][2] * p[2][0];
+    double id_1_1 = m[1][0] * p[0][1] + m[1][1] * p[1][1] + m[1][2] * p[2][1];
+    double id_1_2 = m[1][0] * p[0][2] + m[1][1] * p[1][2] + m[1][2] * p[2][2];
     
-    matrix operator*(const std::vector<std::vector<float>> & p)
-    {
-        // compute 0-th row of the resulting matrix
-        double id_0_0 = m[0][0] * p[0][0] + m[0][1] * p[1][0] + m[0][2] * p[2][0];
-        double id_0_1 = m[0][0] * p[0][1] + m[0][1] * p[1][1] + m[0][2] * p[2][1];
-        double id_0_2 = m[0][0] * p[0][2] + m[0][1] * p[1][2] + m[0][2] * p[2][2];
+    // 2-nd row
+    double id_2_0 = m[2][0] * p[0][0] + m[2][1] * p[1][0] + m[2][2] * p[2][0];
+    double id_2_1 = m[2][0] * p[0][1] + m[2][1] * p[1][1] + m[2][2] * p[2][1];
+    double id_2_2 = m[2][0] * p[0][2] + m[2][1] * p[1][2] + m[2][2] * p[2][2];
 
-        // 1-st row
-        double id_1_0 = m[1][0] * p[0][0] + m[1][1] * p[1][0] + m[1][2] * p[2][0];
-        double id_1_1 = m[1][0] * p[0][1] + m[1][1] * p[1][1] + m[1][2] * p[2][1];
-        double id_1_2 = m[1][0] * p[0][2] + m[1][1] * p[1][2] + m[1][2] * p[2][2];
-        
-        // 2-nd row
-        double id_2_0 = m[2][0] * p[0][0] + m[2][1] * p[1][0] + m[2][2] * p[2][0];
-        double id_2_1 = m[2][0] * p[0][1] + m[2][1] * p[1][1] + m[2][2] * p[2][1];
-        double id_2_2 = m[2][0] * p[0][2] + m[2][1] * p[1][2] + m[2][2] * p[2][2];
+    return {{id_0_0, id_0_1, id_0_2},
+            {id_1_0, id_1_1, id_1_2},
+            {id_2_0, id_2_1, id_2_2}};
+}
 
-        matrix result = {{id_0_0, id_0_1, id_0_2},
-                        {id_1_0, id_1_1, id_1_2},
-                        {id_2_0, id_2_1, id_2_2}};
 
-        return result;
-    }
-};
-
-// need a class for these operators?
-
+//--------------------------- EIGENAXIS CONTROLLER CLASS ------------------------//
 
 class eigenaxis
 {
@@ -71,14 +77,15 @@ class eigenaxis
 
         double update_eigenaxis(std::vector<float> omega, vec q_curr, vec q_desired)
         {
-            vec omega = sat.body.angular_velocity // ????? for now, assume we directly get this from the IMU sensors
-            matrix skew = {{0, -omega[2], omega[1]}, 
-                         {omega[2], 0, -omega[0]},
-                         {-omega[1], omega[0], 0}};
+            std::vector<std::vector<float>> skew = {{0, -omega[2], omega[1]}, 
+                                                    {omega[2], 0, -omega[0]},
+                                                    {-omega[1], omega[0], 0}};
+
+            matrix mat_skew = matrix(skew);
         
             vec q_error= quaternion_calculator(q_curr, q_desired);
 
-            float control_signal = -skew * sat.body.J * omega - D * omega - K * q_error;
+            float control_signal = -mat_skew * sat.body.J * omega - D * omega - K * q_error;
 
             return control_signal;
         }
@@ -94,13 +101,21 @@ class eigenaxis
                                        {q[1], -q[0], q[3], -q[2]},
                                        {q[0], q[1], q[2], q[3]}};
 
-            vec error_quaternion = eiganaxis::operator*(commanded_matrix, current_q);
+            vec error_quaternion = commanded_matrix * current_q;
 
             return error_quaternion;
         }
 };
 
-// 1-D test simulation run
+//------------------------- NUMERICAL INTEGRATOR -------------------------//
+
+std::vector<double> rk4(std::vector<double> deriv_state)
+{
+
+
+}
+
+//------------------------- SIMULATION ---------------------------------------//
 int main()
 {
     matrix D = {{0, 1, 1},
