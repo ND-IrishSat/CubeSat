@@ -27,34 +27,86 @@ from typing import Sequence
 
 from cloversat.datatypes.vector_types import Vec3
 
+import numpy as np
+
 
 def bcross_dipole(omega_body: Vec3, B_body: Vec3, gain: float) -> Vec3:
     """B-cross detumble dipole ``m = -k (B x omega) / |B|^2``.
 
+    Purpose: This will be used to eventually find torque (elsewhere in another function) which eventally drives the magnetorquer
+
     Args:
-        omega_body: Body rate [rad/s].
-        B_body: Magnetic field, body frame [T].
-        gain: k [kg*m^2/s].
+        omega_body: Body rate [rad/s].                  w
+        B_body: Magnetic field, body frame [T].         B
+        gain: k [kg*m^2/s].                             k
 
     Returns:
-        Dipole [A*m^2]; zero vector if |B| == 0.
+        Dipole [A*m^2]; zero vector if |B| == 0.        m
     """
-    raise NotImplementedError
+    # Convert both body-frame vectors to arrays.
+    omega = np.asarray(omega_body, dtype=np.float64)
+    B = np.asarray(B_body, dtype=np.float64)
 
+    # Each input must have x, y, and z
+    if omega.shape != (3,) or B.shape != (3,):
+        raise ValueError("omega_body and B_body must each have shape (3,)")
+
+    # Reject NaN and infinity, which would produce an invalid dipole
+    if not np.all(np.isfinite(omega)) or not np.all(np.isfinite(B)):
+        raise ValueError("omega_body and B_body must contain finite values")
+
+    # A negative gain would reverse the damping action
+    if not np.isfinite(gain) or gain < 0:
+        raise ValueError("gain must be finite and nonnegative")
+
+    # Dotting B with itself gives |B|², the denominator of the control law
+    B_squared = float(np.dot(B, B))
+
+    # Avoid division by zero when there is no measured magnetic field
+    if B_squared == 0.0:
+        return np.zeros(3, dtype=np.float64)
+
+    # B-cross law: m = -gain * (B × omega) / |B|².
+    # The minus sign makes the resulting magnetic torque damp body rotation.
+    return -gain * np.cross(B, omega) / B_squared
 
 def bdot_dipole(B_history_body: Sequence[Vec3], sample_dt: float, gain: float) -> Vec3:
-    """B-dot fallback dipole ``m = -k dB/dt / |B|^2`` when the gyro is unavailable.
+    """Return a B-dot detumbling dipole from body-frame field samples.
 
-    Args:
-        B_history_body: Recent clean field samples, oldest first [T].
-        sample_dt: Spacing between samples [s].
-        gain: k.
-
-    Returns:
-        Dipole [A*m^2]; zero vector if |B| == 0 or history is too short.
+    Samples are ordered oldest first, measured in Tesla, and spaced
+    sample_dt seconds apart. Returns zero if fewer than two samples
+    are available or the latest magnetic field is zero.
     """
-    raise NotImplementedError
+    if not np.isfinite(sample_dt) or sample_dt <= 0:
+        raise ValueError("sample_dt must be finite and positive")
+    if not np.isfinite(gain) or gain < 0:
+        raise ValueError("gain must be finite and nonnegative")
+    if len(B_history_body) < 2:
+        return np.zeros(3, dtype=np.float64)
 
+    samples = np.asarray(B_history_body[-5:], dtype=np.float64)
+    if samples.ndim != 2 or samples.shape[1] != 3:
+        raise ValueError("each magnetic-field sample must have shape (3,)")
+    if not np.all(np.isfinite(samples)):
+        raise ValueError("magnetic-field samples must contain finite values")
+
+    B = samples[-1]
+    B_squared = float(np.dot(B, B))
+    if B_squared == 0.0:
+        return np.zeros(3, dtype=np.float64)
+
+    if len(samples) == 5:
+        dB_dt = (
+            3 * samples[-5]
+            - 16 * samples[-4]
+            + 36 * samples[-3]
+            - 48 * samples[-2]
+            + 25 * samples[-1]
+        ) / (12 * sample_dt)
+    else:
+        dB_dt = (samples[-1] - samples[-2]) / sample_dt
+
+    return -gain * dB_dt / B_squared
 
 # ---- LEGACY START: legacy/Controllers/B_dot.py (reference only, not wired up) ----
 '''
