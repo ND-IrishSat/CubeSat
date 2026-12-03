@@ -171,6 +171,8 @@ class LiveUkf:
             try:
                 self.state, self.cov, _, _ = UKF(self.state, self.cov, self.Q, self._r(), dt,
                                                  gyro, mag, accel, self.refs)
+                if self.mode != "both":
+                     self.state[4:] = self._bias0
             except np.linalg.LinAlgError:
                 self._reset_locked()
                 self.note = "filter restarted (covariance broke): hold still"
@@ -185,6 +187,7 @@ class LiveUkf:
         r_diag = np.r_[np.maximum(mag_dir.var(axis=0), 1e-6), np.maximum(acc_dir.var(axis=0), 1e-6)]
         self._r_base = np.diag(r_diag * self.R_SCALE)
         self.state = np.r_[1.0, 0.0, 0.0, 0.0, G.mean(axis=0)]   # start bias = still average
+        self._bias0 = self.state[4:].copy()      # bias measured while still
         # The bias was just measured while still, so tell the filter it's already
         # accurate (small variance). Otherwise, without mag, it wanders the z bias,
         # which it can't observe, and heading drifts badly (tested: 16.8 -> 4.9 deg).
